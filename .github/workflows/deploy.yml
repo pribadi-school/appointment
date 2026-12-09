@@ -1,5 +1,5 @@
-# Every push to main: build the app and push it to the `deploy` branch
-# (same as running `npm run deploy`). Then, to put it live, in
+# Every push to main: build the app + API server and push them to the
+# `deploy` branch (same as running `npm run deploy`). Then, to put it live, in
 # cPanel → Terminal: cd ~/repositories/appointment && git pull && bash deploy.sh
 name: Build for cPanel
 
@@ -20,10 +20,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      # Public by design: both ship to every visitor's browser; RLS protects
-      # the data. Never put SUPABASE_DB_URL, ADMIN_PASSWORD or TEACHER_PIN here.
-      VITE_SUPABASE_URL: https://mxwfuadpkavtfcaqjokx.supabase.co
-      VITE_SUPABASE_ANON_KEY: sb_publishable__cRA7jbRNUqhSr47290oWw_WULEX-rB
+      # The web app calls the API on the same site. Never put database
+      # settings, ADMIN_PASSWORD or TEACHER_PIN here: they live only on the
+      # server (cPanel → Setup Node.js App → Environment variables).
+      VITE_API_URL: /api
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

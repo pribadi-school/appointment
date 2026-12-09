@@ -1,444 +1,537 @@
 /**
- * Database-level guarantees. These run against a real PostgreSQL server
- * (see harness.ts), with the exact SQL that runs on Supabase.
+ * The booking guarantees, proven against a real MariaDB/MySQL server and the
+ * real HTTP API (see harness.ts), called the way the browser calls it.
  *
  *   npm run test:db
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type pg from 'pg';
 import { startDatabase, type Harness } from './harness';
+import { parentLockName } from '../../server/db.ts';
+import type { Settings, Teacher } from '../../src/lib/types.ts';
 
 let db: Harness;
-let c: pg.Client;
 let teacherA: string;
 let teacherB: string;
 let eventDate: string;
 
+const q = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await db.pool.query(sql, params))[0] as T[];
 /** Slot start on the event day, Asia/Jakarta time, e.g. at('09:10') */
-const at = (hhmm: string) => `${eventDate}T${hhmm}:00+07:00`;
+const at = (hhmm: string) => Date.parse(`${eventDate}T${hhmm}:00+07:00`);
+/** Jakarta calendar date, `days` from today. */
+const jakartaDay = (days: number) => new Date(Date.now() + 7 * 3600_000 + days * 86_400_000).toISOString().slice(0, 10);
 
-/** Call book_slot as the public (anon) role, the way the browser does. */
-async function book(client: pg.Client, teacherId: string, slot: string, phone: string, child = 'Aisyah Putri') {
-  await client.query('set role anon');
-  try {
-    const r = await client.query('select public.book_slot($1, $2, $3, $4, $5, $6, $7) as res', [
-      teacherId, slot, 'Ibu Rina', child, '8B', phone, 'en',
-    ]);
-    return r.rows[0].res as { id: string; code: string };
-  } finally {
-    await client.query('reset role');
-  }
+function book(teacherId: string, slot: number, phone: string, child = 'Aisyah Putri', cls = '8B') {
+  return db.api.book({ teacherId, slotStart: slot, parentName: 'Ibu Rina', childName: child, childClass: cls, phone, lang: 'en' });
 }
 
 /** The error code a call failed with (e.g. "SLOT_TAKEN"), or "OK". */
 const outcome = (p: Promise<unknown>) => p.then(() => 'OK', (e: Error) => e.message);
 
+const ADMIN_PW = 'correct horse';
+async function adminToken() {
+  await db.backend.setAdminPassword(ADMIN_PW);
+  return (await db.api.adminLogin(ADMIN_PW)).token;
+}
+const teacherById = async (id: string) => (await db.api.getTeachers()).find((t) => t.id === id)!;
+const sdTeacher = async (grade: number) => (await db.api.getTeachers()).find((t) => t.level === 'sd' && t.homeroomClass === String(grade))!.id;
+
 beforeAll(async () => {
   db = await startDatabase();
-  c = await db.connect();
-  const t = await c.query(`select id from public.teachers where available order by sort_order limit 2`);
-  [teacherA, teacherB] = t.rows.map((r) => r.id);
-  eventDate = (await c.query(`select to_char(event_date, 'YYYY-MM-DD') d from public.settings`)).rows[0].d;
-}, 120_000);
+  const t = await q<{ id: string }>(`SELECT id FROM teachers WHERE available = 1 AND level = 'smp_sma' ORDER BY sort_order LIMIT 2`);
+  [teacherA, teacherB] = t.map((r) => r.id);
+}, 180_000);
 
 afterAll(async () => {
-  await c?.end();
   await db?.stop();
 });
 
 beforeEach(async () => {
-  await c.query('delete from private.bookings');
-  await c.query(`update public.settings set booking_open = true, event_date = (now() at time zone 'Asia/Jakarta')::date + 30`);
-  eventDate = (await c.query(`select to_char(event_date, 'YYYY-MM-DD') d from public.settings`)).rows[0].d;
+  await q('DELETE FROM bookings');
+  eventDate = jakartaDay(30);
+  await q('UPDATE settings SET booking_open = 1, event_date = ?', [eventDate]);
 });
 
 describe('double booking is impossible', () => {
   it('two parents booking the same teacher + slot at the same moment: exactly one succeeds', async () => {
+    // Hold parent 1's booking inside an open transaction so parent 2's request
+    // is genuinely in flight at the same time and has to wait on it.
     const p1 = await db.connect();
-    const p2 = await db.connect();
     try {
-      // Hold parent 1's booking inside an open transaction so parent 2's call
-      // is genuinely in flight at the same time and has to wait on it.
-      await p1.query('begin');
-      const first = await book(p1, teacherA, at('09:10'), '081111111111', 'Child One');
-      const second = outcome(book(p2, teacherA, at('09:10'), '082222222222', 'Child Two'));
+      await p1.query('START TRANSACTION');
+      await p1.query(
+        `INSERT INTO bookings (id, code, teacher_id, slot_start, parent_name, child_name, child_class, phone, child_key, created_at)
+         VALUES (UUID(), 'AAAAA', ?, ?, 'Ibu Satu', 'Child One', '8B', '6281111111111', 'child one', UTC_TIMESTAMP(3))`,
+        [teacherA, new Date(at('09:10')).toISOString().slice(0, 19).replace('T', ' ')],
+      );
+      const second = outcome(book(teacherA, at('09:10'), '082222222222', 'Child Two'));
       await new Promise((r) => setTimeout(r, 300));
-      await p1.query('commit');
-
-      expect(first.code).toMatch(/^[A-Z2-9]{5}$/);
+      await p1.query('COMMIT');
       expect(await second).toBe('SLOT_TAKEN');
-      const n = await c.query('select count(*)::int n from private.bookings');
-      expect(n.rows[0].n).toBe(1);
+      expect((await q<{ n: number }>('SELECT COUNT(*) n FROM bookings'))[0].n).toBe(1);
     } finally {
       await p1.end();
-      await p2.end();
     }
   });
 
   it('ten simultaneous attempts on one slot → 1 success, 9 × SLOT_TAKEN', async () => {
-    const clients = await Promise.all(Array.from({ length: 10 }, () => db.connect()));
-    try {
-      const results = await Promise.all(
-        clients.map((cl, i) => outcome(book(cl, teacherA, at('10:00'), `08133300000${i}`, `Child ${i}`))),
-      );
-      expect(results.filter((r) => r === 'OK')).toHaveLength(1);
-      expect(results.filter((r) => r === 'SLOT_TAKEN')).toHaveLength(9);
-    } finally {
-      await Promise.all(clients.map((cl) => cl.end()));
-    }
+    const results = await Promise.all(Array.from({ length: 10 }, (_, i) => outcome(book(teacherA, at('10:00'), `08133300000${i}`, `Child ${i}`))));
+    expect(results.filter((r) => r === 'OK')).toHaveLength(1);
+    expect(results.filter((r) => r === 'SLOT_TAKEN')).toHaveLength(9);
+  });
+
+  it('the winner gets a 5-character code, and the slot shows as taken', async () => {
+    const b = await book(teacherA, at('09:00'), '081234567890');
+    expect(b.code).toMatch(/^[A-Z2-9]{5}$/);
+    expect((await db.api.getSlots()).map((s) => s.slotStart)).toEqual([at('09:00')]);
   });
 
   it('a cancelled slot can be booked again', async () => {
-    const b = await book(c, teacherA, at('09:00'), '081234567890');
-    await c.query('select public.parent_cancel_booking($1, $2, $3)', [b.id, '+62 812-3456-7890', 'aisyah']);
-    await expect(outcome(book(c, teacherA, at('09:00'), '089999999999', 'Other'))).resolves.toBe('OK');
+    const b = await book(teacherA, at('09:00'), '081234567890');
+    await db.api.parentCancel(b.id, '+62 812-3456-7890', 'aisyah');
+    expect(await db.api.getSlots()).toEqual([]);
+    expect(await outcome(book(teacherA, at('09:00'), '089999999999', 'Other'))).toBe('OK');
   });
 });
 
 describe('parent rules', () => {
   it('one parent cannot book two teachers at the same time', async () => {
-    await book(c, teacherA, at('09:20'), '081234567890');
+    await book(teacherA, at('09:20'), '081234567890');
     // Same phone, written differently, different teacher, same time.
-    expect(await outcome(book(c, teacherB, at('09:20'), '+62 812 3456 7890'))).toBe('PARENT_BUSY');
+    expect(await outcome(book(teacherB, at('09:20'), '+62 812 3456 7890'))).toBe('PARENT_BUSY');
     // A different time is fine.
-    expect(await outcome(book(c, teacherB, at('09:30'), '0812-3456-7890'))).toBe('OK');
+    expect(await outcome(book(teacherB, at('09:30'), '0812-3456-7890'))).toBe('OK');
   });
 
   it('one slot per teacher per child', async () => {
-    await book(c, teacherA, at('08:30'), '081234567890', 'Aisyah Putri');
-    expect(await outcome(book(c, teacherA, at('08:40'), '081234567890', '  aisyah   PUTRI '))).toBe('ALREADY_BOOKED_TEACHER');
+    await book(teacherA, at('08:30'), '081234567890', 'Aisyah Putri');
+    expect(await outcome(book(teacherA, at('08:40'), '081234567890', '  aisyah   PUTRI '))).toBe('ALREADY_BOOKED_TEACHER');
     // A sibling may see the same teacher.
-    expect(await outcome(book(c, teacherA, at('08:50'), '081234567890', 'Bima'))).toBe('OK');
+    expect(await outcome(book(teacherA, at('08:50'), '081234567890', 'Bima'))).toBe('OK');
   });
 
-  it('rejects closed booking, invalid slots and bad phone numbers with friendly codes', async () => {
-    expect(await outcome(book(c, teacherA, at('09:05'), '081234567890'))).toBe('INVALID_SLOT');
-    expect(await outcome(book(c, teacherA, at('12:30'), '081234567890'))).toBe('INVALID_SLOT');
-    expect(await outcome(book(c, teacherA, at('12:20'), '12'))).toBe('INVALID_PHONE');
-    await c.query('update public.settings set booking_open = false');
-    expect(await outcome(book(c, teacherA, at('12:20'), '081234567890'))).toBe('BOOKING_CLOSED');
+  it('rejects closed booking, invalid slots, past slots and bad phone numbers with friendly codes', async () => {
+    expect(await outcome(book(teacherA, at('09:05'), '081234567890'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(teacherA, at('12:30'), '081234567890'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(teacherA, at('12:20'), '12'))).toBe('INVALID_PHONE');
+    expect(await outcome(book(teacherA, at('12:20'), '081234567890', 'A'))).toBe('INVALID_INPUT');
+    expect(await outcome(book(teacherA, at('12:20'), '081234567890', 'Aisyah', '13Z'))).toBe('INVALID_INPUT');
+    await q('UPDATE settings SET booking_open = 0');
+    expect(await outcome(book(teacherA, at('12:20'), '081234567890'))).toBe('BOOKING_CLOSED');
+    await q('UPDATE settings SET booking_open = 1, event_date = ?', [jakartaDay(-1)]);
+    eventDate = jakartaDay(-1);
+    expect(await outcome(book(teacherA, at('09:00'), '081234567890'))).toBe('SLOT_PASSED');
   });
 
   it('hidden (unavailable) teachers cannot be booked', async () => {
-    const t = await c.query(`select id from public.teachers where not available limit 1`);
-    expect(await outcome(book(c, t.rows[0].id, at('09:00'), '081234567890'))).toBe('TEACHER_UNAVAILABLE');
+    const [t] = await q<{ id: string }>(`SELECT id FROM teachers WHERE available = 0 LIMIT 1`);
+    expect(await outcome(book(t.id, at('09:00'), '081234567890'))).toBe('TEACHER_UNAVAILABLE');
   });
 
   it('"My schedule" lookup needs the matching phone AND child name', async () => {
-    await book(c, teacherA, at('09:00'), '081234567890', 'Aisyah Putri');
-    const ok = await c.query('select public.parent_bookings($1, $2) r', ['081234567890', 'Aisyah']);
-    expect(ok.rows[0].r).toHaveLength(1);
-    const wrong = await c.query('select public.parent_bookings($1, $2) r', ['081234567890', 'Budi']);
-    expect(wrong.rows[0].r).toHaveLength(0);
+    await book(teacherA, at('09:00'), '081234567890', 'Aisyah Putri');
+    expect(await db.api.parentBookings('081234567890', 'Aisyah')).toHaveLength(1);
+    expect(await db.api.parentBookings('081234567890', 'Budi')).toHaveLength(0);
+    expect(await outcome(db.api.parentBookings('12', 'Aisyah'))).toBe('INVALID_PHONE');
+  });
+
+  it('a parent can only cancel their own future booking', async () => {
+    const b = await book(teacherA, at('09:00'), '081234567890', 'Aisyah Putri');
+    expect(await outcome(db.api.parentCancel(b.id, '089999999999', 'Aisyah'))).toBe('NOT_FOUND');
+    expect(await outcome(db.api.parentCancel(b.id, '081234567890', 'Budi'))).toBe('NOT_FOUND');
+    await q(`UPDATE bookings SET status = 'done'`);
+    expect(await outcome(db.api.parentCancel(b.id, '081234567890', 'Aisyah'))).toBe('CANNOT_CANCEL');
   });
 });
 
 describe('primary school (SD)', () => {
-  const sdTeacher = async (grade: number) =>
-    (await c.query(`select id from public.teachers where level = 'sd' and homeroom_class = $1`, [String(grade)])).rows[0].id as string;
-  const bookAs = async (teacherId: string, slot: string, phone: string, child: string, cls: string) => {
-    await c.query('set role anon');
-    try {
-      return await c.query('select public.book_slot($1, $2, $3, $4, $5, $6, $7)', [teacherId, slot, 'Ibu Rina', child, cls, phone, 'en']);
-    } finally {
-      await c.query('reset role');
-    }
-  };
-
   it('seeds one class per grade 1–6, with 15-minute slots from 08.00', async () => {
-    const r = await c.query(`select homeroom_class from public.teachers where level = 'sd' order by homeroom_class`);
-    expect(r.rows.map((x) => x.homeroom_class)).toEqual(['1', '2', '3', '4', '5', '6']);
-    const s = (await c.query(`select sd_day_start::text, sd_day_end::text, sd_slot_minutes from public.settings`)).rows[0];
-    expect(s).toEqual({ sd_day_start: '08:00:00', sd_day_end: '12:00:00', sd_slot_minutes: 15 });
+    const r = await q<{ homeroom_class: string }>(`SELECT homeroom_class FROM teachers WHERE level = 'sd' ORDER BY homeroom_class`);
+    expect(r.map((x) => x.homeroom_class)).toEqual(['1', '2', '3', '4', '5', '6']);
+    const s = await db.api.getSettings();
+    expect([s.sdDayStart, s.sdDayEnd, s.sdSlotMinutes]).toEqual(['08:00', '12:00', 15]);
   });
 
   it('SD slots follow the 15-minute grid; SD classes only book SD, SMP classes only SMP', async () => {
     const g3 = await sdTeacher(3);
-    expect(await outcome(bookAs(g3, at('08:15'), '081200000001', 'Kecil', '3'))).toBe('OK');
-    expect(await outcome(bookAs(g3, at('08:10'), '081200000002', 'Kecil Dua', '3'))).toBe('INVALID_SLOT');
-    expect(await outcome(bookAs(g3, at('11:45'), '081200000003', 'Kecil Tiga', '3'))).toBe('OK');
-    expect(await outcome(bookAs(g3, at('12:00'), '081200000004', 'Kecil Empat', '3'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(g3, at('08:15'), '081200000001', 'Kecil', '3'))).toBe('OK');
+    expect(await outcome(book(g3, at('08:10'), '081200000002', 'Kecil Dua', '3'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(g3, at('11:45'), '081200000003', 'Kecil Tiga', '3'))).toBe('OK');
+    expect(await outcome(book(g3, at('12:00'), '081200000004', 'Kecil Empat', '3'))).toBe('INVALID_SLOT');
     // Class from the other level is refused both ways.
-    expect(await outcome(bookAs(g3, at('09:00'), '081200000005', 'Besar', '8B'))).toBe('INVALID_INPUT');
-    expect(await outcome(bookAs(teacherA, at('09:00'), '081200000006', 'Kecil', '3'))).toBe('INVALID_INPUT');
+    expect(await outcome(book(g3, at('09:00'), '081200000005', 'Besar', '8B'))).toBe('INVALID_INPUT');
+    expect(await outcome(book(teacherA, at('09:00'), '081200000006', 'Kecil', '3'))).toBe('INVALID_INPUT');
   });
 
   it('one room at a time across levels: overlapping SD and SMP slots are refused', async () => {
     const g1 = await sdTeacher(1);
     // SD 08.30–08.45 …
-    expect(await outcome(bookAs(g1, at('08:30'), '081277777777', 'Adik', '1'))).toBe('OK');
+    expect(await outcome(book(g1, at('08:30'), '081277777777', 'Adik', '1'))).toBe('OK');
     // … overlaps SMP 08.40–08.50 (different start time) → refused.
-    expect(await outcome(bookAs(teacherA, at('08:40'), '081277777777', 'Kakak', '8B'))).toBe('PARENT_BUSY');
+    expect(await outcome(book(teacherA, at('08:40'), '081277777777', 'Kakak', '8B'))).toBe('PARENT_BUSY');
     // SMP 08.50 starts after the SD slot ends → fine.
-    expect(await outcome(bookAs(teacherA, at('08:50'), '081277777777', 'Kakak', '8B'))).toBe('OK');
+    expect(await outcome(book(teacherA, at('08:50'), '081277777777', 'Kakak', '8B'))).toBe('OK');
   });
 
-  it('a parent booking two overlapping slots at the same instant: exactly one succeeds', async () => {
+  it('a parent booking two overlapping slots at the same instant: exactly one succeeds (lock held)', async () => {
     const g2 = await sdTeacher(2);
+    // Hold the parent's lock and an uncommitted booking, the way the server does.
     const p1 = await db.connect();
-    const p2 = await db.connect();
     try {
-      await p1.query('begin');
-      await p1.query('set role anon');
-      await p1.query('select public.book_slot($1, $2, $3, $4, $5, $6, $7)', [g2, at('09:00'), 'Ibu', 'Adik', '2', '081288888888', 'en']);
-      await p2.query('set role anon');
-      const second = outcome(
-        p2.query('select public.book_slot($1, $2, $3, $4, $5, $6, $7)', [teacherA, at('09:10'), 'Ibu', 'Kakak', '9A', '081288888888', 'en']),
+      await p1.query('SELECT GET_LOCK(?, 5)', [parentLockName(db.database, '6281288888888')]);
+      await p1.query('START TRANSACTION');
+      await p1.query(
+        `INSERT INTO bookings (id, code, teacher_id, slot_start, parent_name, child_name, child_class, phone, child_key, created_at)
+         VALUES (UUID(), 'BBBBB', ?, ?, 'Ibu', 'Adik', '2', '6281288888888', 'adik', UTC_TIMESTAMP(3))`,
+        [g2, new Date(at('09:00')).toISOString().slice(0, 19).replace('T', ' ')],
       );
+      const second = outcome(book(teacherA, at('09:10'), '081288888888', 'Kakak', '9A'));
       await new Promise((r) => setTimeout(r, 300));
-      await p1.query('commit');
+      await p1.query('COMMIT');
+      await p1.query('SELECT RELEASE_LOCK(?)', [parentLockName(db.database, '6281288888888')]);
       expect(await second).toBe('PARENT_BUSY');
     } finally {
       await p1.end();
-      await p2.end();
     }
+  });
+
+  it('a parent firing many overlapping bookings at once: exactly one succeeds', async () => {
+    const g2 = await sdTeacher(2);
+    const teachers = (await db.api.getTeachers()).filter((t) => t.level === 'smp_sma' && t.available).slice(0, 8);
+    const attempts = [
+      book(g2, at('10:00'), '081299999999', 'Adik', '2'),
+      // 10.00–10.15 overlaps every SMP slot starting 10.00 or 10.10.
+      ...teachers.map((t, i) => book(t.id, at(i % 2 ? '10:00' : '10:10'), '+62 812 9999 9999', `Kakak ${i}`, '9A')),
+    ];
+    const results = await Promise.all(attempts.map(outcome));
+    expect(results.filter((r) => r === 'OK')).toHaveLength(1);
+    expect(results.filter((r) => r !== 'OK').every((r) => r === 'PARENT_BUSY')).toBe(true);
   });
 
   it('a class with its own slot count: grade 5 has 20 slots (to 13.00), others keep 08.00–12.00', async () => {
     const g5 = await sdTeacher(5);
     const g1 = await sdTeacher(1);
-    expect((await c.query(`select slot_count from public.teachers where id = $1`, [g5])).rows[0].slot_count).toBe(20);
-    expect(await outcome(bookAs(g5, at('12:45'), '081255500001', 'Lima', '5'))).toBe('OK');
-    expect(await outcome(bookAs(g5, at('13:00'), '081255500002', 'Lima Dua', '5'))).toBe('INVALID_SLOT');
-    expect(await outcome(bookAs(g1, at('12:00'), '081255500003', 'Satu', '1'))).toBe('INVALID_SLOT');
+    const t = await teacherById(g5);
+    expect(t.slotCount).toBe(20);
+    expect(await outcome(book(g5, at('12:45'), '081255500001', 'Lima', '5'))).toBe('OK');
+    expect(await outcome(book(g5, at('13:00'), '081255500002', 'Lima Dua', '5'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(g1, at('12:00'), '081255500003', 'Satu', '1'))).toBe('INVALID_SLOT');
     // Lowering the count below an existing booking is refused.
-    await c.query(`select public.set_admin_password('correct horse')`);
-    const { token } = (await c.query(`select public.admin_login('correct horse') r`)).rows[0].r;
-    const t = (await c.query(`select row_to_json(x) r from (select id, name, level, grades, homeroom_class as "homeroomClass", room from public.teachers where id = $1) x`, [g5])).rows[0].r;
-    expect(await outcome(c.query('select public.admin_save_teacher($1, $2)', [token, { ...t, slotCount: 18 }]))).toBe('SCHEDULE_CONFLICT');
-    expect(await outcome(c.query('select public.admin_save_teacher($1, $2)', [token, { ...t, slotCount: 21 }]))).toBe('OK');
-    expect(await outcome(c.query('select public.admin_save_teacher($1, $2)', [token, { ...t, slotCount: 0 }]))).toBe('INVALID_INPUT');
-    await c.query('select public.admin_save_teacher($1, $2)', [token, { ...t, slotCount: 20 }]);
+    const token = await adminToken();
+    const save = (x: Partial<Teacher>) => outcome(db.api.adminSaveTeacher(token, { ...t, ...x }));
+    expect(await save({ slotCount: 18 })).toBe('SCHEDULE_CONFLICT');
+    expect((await teacherById(g5)).slotCount).toBe(20); // rolled back
+    expect(await save({ slotCount: 21 })).toBe('OK');
+    expect(await save({ slotCount: 0 })).toBe('INVALID_INPUT');
+    expect(await save({ homeroomClass: '8B' })).toBe('INVALID_INPUT');
+    expect(await save({ grades: [7] })).toBe('INVALID_INPUT');
+    await save({ slotCount: 20 });
   });
 
   it('per-grade times: Grade 1 at 10 min, Grade 2 at 15; no parent overlap across them', async () => {
     const g1 = await sdTeacher(1);
     const g2 = await sdTeacher(2);
-    await c.query(`update public.teachers set slot_minutes = 10 where id = $1`, [g1]);
+    await q(`UPDATE teachers SET slot_minutes = 10 WHERE id = ?`, [g1]);
     try {
-      expect(await outcome(bookAs(g1, at('08:10'), '081266600001', 'Satu', '1'))).toBe('OK');
-      expect(await outcome(bookAs(g1, at('08:15'), '081266600002', 'Satu Dua', '1'))).toBe('INVALID_SLOT');
-      expect(await outcome(bookAs(g2, at('08:10'), '081266600003', 'Dua', '2'))).toBe('INVALID_SLOT');
+      expect(await outcome(book(g1, at('08:10'), '081266600001', 'Satu', '1'))).toBe('OK');
+      expect(await outcome(book(g1, at('08:15'), '081266600002', 'Satu Dua', '1'))).toBe('INVALID_SLOT');
+      expect(await outcome(book(g2, at('08:10'), '081266600003', 'Dua', '2'))).toBe('INVALID_SLOT');
       // Same parent: Grade 2 08.15–08.30 overlaps Grade 1 08.20–08.30.
-      expect(await outcome(bookAs(g2, at('08:15'), '081266600009', 'Kakak', '2'))).toBe('OK');
-      expect(await outcome(bookAs(g1, at('08:20'), '081266600009', 'Adik', '1'))).toBe('PARENT_BUSY');
-      expect(await outcome(bookAs(g1, at('08:30'), '081266600009', 'Adik', '1'))).toBe('OK');
+      expect(await outcome(book(g2, at('08:15'), '081266600009', 'Kakak', '2'))).toBe('OK');
+      expect(await outcome(book(g1, at('08:20'), '081266600009', 'Adik', '1'))).toBe('PARENT_BUSY');
+      expect(await outcome(book(g1, at('08:30'), '081266600009', 'Adik', '1'))).toBe('OK');
       // Own first slot: Grade 1 from 09.00 → 08.40 is no longer a slot.
-      await c.query(`update public.teachers set day_start = '09:00' where id = $1`, [g1]);
-      expect(await outcome(bookAs(g1, at('08:40'), '081266600004', 'Satu Tiga', '1'))).toBe('INVALID_SLOT');
-      expect(await outcome(bookAs(g1, at('09:10'), '081266600004', 'Satu Tiga', '1'))).toBe('OK');
+      await q(`UPDATE teachers SET day_start = '09:00' WHERE id = ?`, [g1]);
+      expect(await outcome(book(g1, at('08:40'), '081266600004', 'Satu Tiga', '1'))).toBe('INVALID_SLOT');
+      expect(await outcome(book(g1, at('09:10'), '081266600004', 'Satu Tiga', '1'))).toBe('OK');
     } finally {
-      await c.query('delete from private.bookings');
-      await c.query(`update public.teachers set slot_minutes = null, day_start = null where id = $1`, [g1]);
+      await q('DELETE FROM bookings');
+      await q(`UPDATE teachers SET slot_minutes = NULL, day_start = NULL WHERE id = ?`, [g1]);
     }
   });
 
   it('admin: SD times are saved separately; a booking off the new SD grid is refused', async () => {
-    await c.query(`select public.set_admin_password('correct horse')`);
-    const { token } = (await c.query(`select public.admin_login('correct horse') r`)).rows[0].r;
+    const token = await adminToken();
     const g4 = await sdTeacher(4);
-    await bookAs(g4, at('08:15'), '081211112222', 'Rafi', '4');
-    const save = (sdStart: string, sdLen: number) =>
-      c.query(`select public.admin_save_settings($1, $2, '08:30', '12:30', 10, true, $3, '12:00', $4)`, [token, eventDate, sdStart, sdLen]);
+    await book(g4, at('08:15'), '081211112222', 'Rafi', '4');
+    const base: Settings = {
+      eventDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15,
+    };
+    const save = (sdDayStart: string, sdSlotMinutes: number) => outcome(db.api.adminSaveSettings(token, { ...base, sdDayStart, sdSlotMinutes }));
     // 20-minute SD slots would put 08.15 off the grid → refused, nothing changes.
-    expect(await outcome(save('08:00', 20))).toBe('SCHEDULE_CONFLICT');
-    expect(await outcome(save('08:15', 15))).toBe('OK');
-    const s = (await c.query(`select sd_day_start::text, slot_minutes from public.settings`)).rows[0];
-    expect(s).toEqual({ sd_day_start: '08:15:00', slot_minutes: 10 });
+    expect(await save('08:00', 20)).toBe('SCHEDULE_CONFLICT');
+    expect((await db.api.getSettings()).sdSlotMinutes).toBe(15);
+    expect(await save('08:15', 15)).toBe('OK');
+    const s = await db.api.getSettings();
+    expect([s.sdDayStart, s.slotMinutes]).toEqual(['08:15', 10]);
+    expect(await outcome(db.api.adminSaveSettings(token, { ...base, dayStart: '13:00' }))).toBe('INVALID_INPUT');
     await save('08:00', 15);
   });
 });
 
-describe('privacy (Row Level Security)', () => {
-  it('the public role cannot read bookings or sessions', async () => {
-    await book(c, teacherA, at('09:00'), '081234567890');
-    await c.query('set role anon');
-    try {
-      for (const table of ['private.bookings', 'private.sessions', 'private.secrets']) {
-        expect(await outcome(c.query(`select * from ${table}`))).toMatch(/permission denied/);
-      }
-      expect(await outcome(c.query(`insert into public.slot_status values ('${teacherA}', now(), 'taken', null)`))).toMatch(
-        /permission denied/,
-      );
-      expect(await outcome(c.query(`select public.set_admin_password('hacked-password')`))).toMatch(/permission denied/);
-    } finally {
-      await c.query('reset role');
-    }
+describe('privacy: the public sees no names or phone numbers', () => {
+  it('the public slot list shows only taken/done and a class + initial', async () => {
+    await book(teacherA, at('09:00'), '081234567890', 'Aisyah Putri');
+    const r = await db.api.getSlots();
+    expect(r).toHaveLength(1);
+    expect(Object.keys(r[0]).sort()).toEqual(['label', 'slotStart', 'status', 'teacherId']);
+    expect(r[0]).toMatchObject({ status: 'taken', label: '8B – A.' });
   });
 
   it('"busy slots" lookup by phone returns times only — no names', async () => {
-    await book(c, teacherA, at('09:00'), '081234567890', 'Aisyah Putri');
-    await c.query('set role anon');
+    await book(teacherA, at('09:00'), '081234567890', 'Aisyah Putri');
+    const r = await db.api.busySlots('081234567890', 'Someone Else');
+    expect(r).toHaveLength(1);
+    expect(Object.keys(r[0]).sort()).toEqual(['sameChild', 'slotStart', 'teacherId']);
+    expect(r[0].sameChild).toBe(false);
+    expect(JSON.stringify(r)).not.toMatch(/aisyah|rina/i);
+    expect(await db.api.busySlots('not a phone', 'x')).toEqual([]);
+  });
+
+  it('the live board has the child but never the parent name or phone', async () => {
+    eventDate = jakartaDay(0);
+    await q('UPDATE settings SET event_date = ?', [eventDate]);
+    const token = await adminToken();
+    // A walk-in an hour from now (admin bookings may be at any time of the day).
+    const slot = Math.ceil((Date.now() + 3600_000) / 600_000) * 600_000;
+    await q(`UPDATE settings SET day_start = '00:00', day_end = '23:50'`);
     try {
-      const r = (await c.query('select public.parent_busy_slots($1, $2) r', ['081234567890', 'Someone Else'])).rows[0].r;
-      expect(r).toHaveLength(1);
-      expect(Object.keys(r[0]).sort()).toEqual(['sameChild', 'slotStart', 'teacherId']);
-      expect(r[0].sameChild).toBe(false);
-      expect(JSON.stringify(r)).not.toMatch(/aisyah|rina/i);
+      await db.api.adminBook(token, { teacherId: teacherA, slotStart: slot, parentName: 'Ibu Rina', childName: 'Aisyah', childClass: '8B', phone: '081234567890', lang: 'en' });
+      const board = JSON.stringify(await db.api.nowBoard());
+      expect(board).toContain('Aisyah');
+      expect(board).not.toMatch(/Rina|6281234567890/);
     } finally {
-      await c.query('reset role');
+      await q(`UPDATE settings SET day_start = '08:30', day_end = '12:30'`);
     }
   });
 
-  it('the public slot table shows only taken/done and a class + initial, never names or phones', async () => {
-    await book(c, teacherA, at('09:00'), '081234567890', 'Aisyah Putri');
-    await c.query('set role anon');
-    try {
-      const r = await c.query('select * from public.slot_status');
-      expect(r.rows).toHaveLength(1);
-      expect(Object.keys(r.rows[0]).sort()).toEqual(['public_label', 'slot_start', 'status', 'teacher_id']);
-      expect(r.rows[0].status).toBe('taken');
-      expect(r.rows[0].public_label).toBe('8B – A.');
-    } finally {
-      await c.query('reset role');
-    }
+  it('every teacher/admin call needs a valid session', async () => {
+    const t = 'not-a-token';
+    const calls: Promise<unknown>[] = [
+      db.api.teacherSchedule(t), db.api.teacherNotes(t), db.api.teacherSetStatus(t, 'x', 'done'), db.api.teacherSetNote(t, 'x', 'n'),
+      db.api.adminBookings(t), db.api.adminNotes(t), db.api.adminCancel(t, 'x'), db.api.adminSetStatus(t, 'x', 'done'),
+      db.api.adminBlock(t, teacherA, at('09:00'), ''), db.api.adminDeleteTeacher(t, teacherA), db.api.adminSetRoomForSubject(t, null, 'X'),
+      db.api.adminMove(t, 'x', teacherA, at('09:00')), db.api.adminMaintenance(t, ADMIN_PW, 'clear_bookings'),
+      db.api.adminSetTeacherPin(t, ADMIN_PW, '1234'), db.api.adminSaveTeacher(t, { name: 'Hacker' }),
+      db.api.adminBook(t, { teacherId: teacherA, slotStart: at('09:00'), parentName: 'X Y', childName: 'X Y', childClass: '8B', phone: '', lang: 'en' }),
+    ];
+    const results = await Promise.all(calls.map(outcome));
+    expect(results.every((r) => r === 'SESSION_EXPIRED')).toBe(true);
+    expect(results).toHaveLength(16);
+    expect((await q<{ n: number }>('SELECT COUNT(*) n FROM teachers WHERE id = ?', [teacherA]))[0].n).toBe(1);
+  });
+
+  it('server-only commands are not reachable over HTTP, and only JSON is accepted', async () => {
+    const post = (name: string, type = 'application/json') =>
+      fetch(`${db.url}/${name}`, { method: 'POST', headers: { 'Content-Type': type }, body: JSON.stringify({ password: 'hacked-password' }) });
+    expect((await post('setAdminPassword')).status).toBe(404);
+    expect((await post('setTeacherPin')).status).toBe(404);
+    expect((await post('adminLogin', 'text/plain')).status).toBe(415);
+    expect((await fetch(`${db.url}/health`)).status).toBe(200);
   });
 });
 
 describe('teacher and admin sessions', () => {
-  const tLogin = async (teacherId: string, pin: string) =>
-    (await c.query('select public.teacher_login($1, $2) r', [teacherId, pin])).rows[0].r;
+  const tLogin = (teacherId: string, pin: string) => db.api.teacherLogin(teacherId, pin);
 
   it('teacher login needs the shared PIN; schedule and Done marking', async () => {
-    await c.query(`delete from private.secrets where key = 'teacher_pin'`);
-    expect((await tLogin(teacherA, '13579246')).error).toBe('PIN_NOT_SET');
-    await c.query(`select public.set_teacher_pin('13579246')`);
-    expect((await tLogin('00000000-0000-0000-0000-000000000000', '13579246')).error).toBe('NOT_FOUND');
-    expect((await tLogin(teacherA, '11111111')).error).toBe('BAD_PIN');
-    expect((await tLogin(teacherA, '')).error).toBe('BAD_PIN');
+    await q(`DELETE FROM secrets WHERE name = 'teacher_pin'`);
+    expect(await outcome(tLogin(teacherA, '13579246'))).toBe('PIN_NOT_SET');
+    await db.backend.setTeacherPin('13579246');
+    expect(await outcome(tLogin('00000000-0000-0000-0000-000000000000', '13579246'))).toBe('NOT_FOUND');
+    expect(await outcome(tLogin(teacherA, '11111111'))).toBe('BAD_PIN');
+    expect(await outcome(tLogin(teacherA, ''))).toBe('BAD_PIN');
     const t = await tLogin(teacherA, '13579246');
     expect(t.token).toBeTruthy();
+    expect(t.teacherId).toBe(teacherA);
 
-    const b = await book(c, teacherA, at('09:00'), '081234567890');
-    const sched = (await c.query('select public.teacher_schedule($1) r', [t.token])).rows[0].r;
+    const b = await book(teacherA, at('09:00'), '081234567890');
+    const sched = await db.api.teacherSchedule(t.token);
     expect(sched[0].parentName).toBe('Ibu Rina');
-    await c.query('select public.teacher_set_status($1, $2, $3)', [t.token, b.id, 'done']);
-    const s = await c.query('select status from public.slot_status');
-    expect(s.rows[0].status).toBe('done');
+    expect(sched[0].slotStart).toBe(at('09:00'));
+    await db.api.teacherSetStatus(t.token, b.id, 'done');
+    expect((await db.api.getSlots())[0].status).toBe('done');
+    expect(await outcome(db.api.teacherSetStatus(t.token, b.id, 'weird' as never))).toBe('INVALID_INPUT');
   });
 
   it('teacher notes: own teacher + admin only; parents never get them; bookings untouched', async () => {
-    await c.query(`select public.set_teacher_pin('13579246')`);
-    await c.query(`select public.set_admin_password('correct horse')`);
+    await db.backend.setTeacherPin('13579246');
     const ta = await tLogin(teacherA, '13579246');
     const tb = await tLogin(teacherB, '13579246');
-    const admin = (await c.query(`select public.admin_login('correct horse') r`)).rows[0].r;
-    const b = await book(c, teacherA, at('09:00'), '081234567890', 'Aisyah Putri');
-    const before = (await c.query('select row_to_json(x) r from private.bookings x where id = $1', [b.id])).rows[0].r;
-    const setNote = (token: string, note: string) => c.query('select public.teacher_set_note($1, $2, $3)', [token, b.id, note]);
-    const notesOf = async (fn: string, token: string) => (await c.query(`select public.${fn}($1) r`, [token])).rows[0].r;
+    const admin = await adminToken();
+    const b = await book(teacherA, at('09:00'), '081234567890', 'Aisyah Putri');
+    const before = await q('SELECT * FROM bookings WHERE id = ?', [b.id]);
 
-    await setNote(ta.token, '  Needs extra reading practice  ');
-    expect((await notesOf('teacher_notes', ta.token))[b.id]).toBe('Needs extra reading practice');
-    expect((await notesOf('admin_teacher_notes', admin.token))[b.id]).toBe('Needs extra reading practice');
+    await db.api.teacherSetNote(ta.token, b.id, '  Needs extra reading practice  ');
+    expect((await db.api.teacherNotes(ta.token))[b.id]).toBe('Needs extra reading practice');
+    expect((await db.api.adminNotes(admin))[b.id]).toBe('Needs extra reading practice');
     // Another teacher can neither write nor read it; too long is refused.
-    expect(await outcome(setNote(tb.token, 'hacked'))).toBe('NOT_FOUND');
-    expect(await notesOf('teacher_notes', tb.token)).toEqual({});
-    expect(await outcome(setNote(ta.token, 'x'.repeat(2001)))).toBe('INVALID_INPUT');
-    // Parents: My schedule has no note; the public role can't read the table.
-    const mine = (await c.query('select public.parent_bookings($1, $2) r', ['081234567890', 'Aisyah'])).rows[0].r;
-    expect(JSON.stringify(mine)).not.toContain('reading practice');
-    await c.query('set role anon');
-    try {
-      expect(await outcome(c.query('select * from private.teacher_notes'))).toMatch(/permission denied/);
-    } finally {
-      await c.query('reset role');
-    }
+    expect(await outcome(db.api.teacherSetNote(tb.token, b.id, 'hacked'))).toBe('NOT_FOUND');
+    expect(await db.api.teacherNotes(tb.token)).toEqual({});
+    expect(await outcome(db.api.teacherSetNote(ta.token, b.id, 'x'.repeat(2001)))).toBe('INVALID_INPUT');
+    // Parents: My schedule has no note.
+    expect(JSON.stringify(await db.api.parentBookings('081234567890', 'Aisyah'))).not.toContain('reading practice');
     // The booking row itself is unchanged by notes.
-    const after = (await c.query('select row_to_json(x) r from private.bookings x where id = $1', [b.id])).rows[0].r;
-    expect(after).toEqual(before);
+    expect(await q('SELECT * FROM bookings WHERE id = ?', [b.id])).toEqual(before);
     // Empty text clears it.
-    await setNote(ta.token, '   ');
-    expect(await notesOf('teacher_notes', ta.token)).toEqual({});
+    await db.api.teacherSetNote(ta.token, b.id, '   ');
+    expect(await db.api.teacherNotes(ta.token)).toEqual({});
   });
 
   it('wrong PINs lock out only that teacher, and only for a while', async () => {
-    await c.query(`select public.set_teacher_pin('13579246')`);
-    for (let i = 0; i < 10; i++) expect((await tLogin(teacherA, '00000000')).error).toBe('BAD_PIN');
-    expect((await tLogin(teacherA, '13579246')).error).toBe('LOCKED');
+    await db.backend.setTeacherPin('13579246');
+    for (let i = 0; i < 10; i++) expect(await outcome(tLogin(teacherA, '00000000'))).toBe('BAD_PIN');
+    expect(await outcome(tLogin(teacherA, '13579246'))).toBe('LOCKED');
     expect((await tLogin(teacherB, '13579246')).token).toBeTruthy();
-    await c.query(`update private.login_failures set at = now() - interval '11 minutes' where key = $1`, ['teacher:' + teacherA]);
+    await q('UPDATE login_failures SET at = at - INTERVAL 11 MINUTE WHERE lock_key = ?', ['teacher:' + teacherA]);
     expect((await tLogin(teacherA, '13579246')).token).toBeTruthy();
   });
 
-  it('the PIN is never stored in plain text and is not reachable by the public', async () => {
-    await c.query(`select public.set_teacher_pin('13579246')`);
-    const row = (await c.query(`select salt, hash from private.secrets where key = 'teacher_pin'`)).rows[0];
-    expect(row.hash).not.toContain('13579246');
-    await c.query('set role anon');
-    try {
-      expect(await outcome(c.query(`select public.set_teacher_pin('99999999')`))).not.toBe('OK');
-      expect(await outcome(c.query(`select * from private.secrets`))).not.toBe('OK');
-    } finally {
-      await c.query('reset role');
-    }
+  it('the PIN is never stored in plain text', async () => {
+    await db.backend.setTeacherPin('13579246');
+    const [row] = await q<{ salt: string; hash: string }>(`SELECT salt, hash FROM secrets WHERE name = 'teacher_pin'`);
+    expect(row.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(row.hash + row.salt).not.toContain('13579246');
   });
 
   it('admin changes the teacher PIN: needs the password, validates, signs teachers out', async () => {
-    await c.query('delete from private.sessions');
-    await c.query(`select public.set_admin_password('correct horse')`);
-    await c.query(`select public.set_teacher_pin('13579246')`);
-    const admin = (await c.query(`select public.admin_login('correct horse') r`)).rows[0].r;
+    await q('DELETE FROM sessions');
+    await db.backend.setTeacherPin('13579246');
+    const admin = await adminToken();
     const teacher = await tLogin(teacherA, '13579246');
-    const set = async (password: string, pin: string) =>
-      (await c.query('select public.admin_set_teacher_pin($1, $2, $3) r', [admin.token, password, pin])).rows[0].r;
+    const set = (password: string, pin: string) => outcome(db.api.adminSetTeacherPin(admin, password, pin));
 
-    expect((await set('wrong', '55556666')).error).toBe('BAD_PASSWORD');
-    expect((await set('correct horse', '12a4')).error).toBe('INVALID_PIN');
-    expect((await set('correct horse', '123')).error).toBe('INVALID_PIN');
+    expect(await set('wrong', '55556666')).toBe('BAD_PASSWORD');
+    expect(await set(ADMIN_PW, '12a4')).toBe('INVALID_PIN');
+    expect(await set(ADMIN_PW, '123')).toBe('INVALID_PIN');
     expect((await tLogin(teacherA, '13579246')).token).toBeTruthy();
-    expect((await set('correct horse', '55556666')).ok).toBe(true);
-    expect(await outcome(c.query('select public.teacher_schedule($1)', [teacher.token]))).toBe('SESSION_EXPIRED');
-    expect((await tLogin(teacherA, '13579246')).error).toBe('BAD_PIN');
+    expect(await set(ADMIN_PW, '55556666')).toBe('OK');
+    expect(await outcome(db.api.teacherSchedule(teacher.token))).toBe('SESSION_EXPIRED');
+    expect(await outcome(tLogin(teacherA, '13579246'))).toBe('BAD_PIN');
     expect((await tLogin(teacherA, '55556666')).token).toBeTruthy();
-    expect(await outcome(c.query('select public.admin_set_teacher_pin($1, $2, $3)', ['not-a-token', 'correct horse', '55556666']))).toBe('SESSION_EXPIRED');
   });
 
-  it('wrong admin password and expired tokens are refused', async () => {
-    await c.query(`select public.set_admin_password('correct horse')`);
-    const r = (await c.query(`select public.admin_login('nope') r`)).rows[0].r;
-    expect(r.error).toBe('BAD_PASSWORD');
-    expect(await outcome(c.query(`select public.admin_bookings('not-a-token')`))).toBe('SESSION_EXPIRED');
+  it('wrong admin password, expired and signed-out tokens are refused', async () => {
+    const token = await adminToken();
+    expect(await outcome(db.api.adminLogin('nope'))).toBe('BAD_PASSWORD');
+    await q('UPDATE sessions SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE token = ?', [token]);
+    expect(await outcome(db.api.adminBookings(token))).toBe('SESSION_EXPIRED');
+    const fresh = (await db.api.adminLogin(ADMIN_PW)).token;
+    await db.api.logout(fresh);
+    expect(await outcome(db.api.adminBookings(fresh))).toBe('SESSION_EXPIRED');
   });
 
   it('maintenance needs the password again: sign everyone out, clear bookings', async () => {
-    await c.query('delete from private.sessions');
-    await c.query(`select public.set_admin_password('correct horse')`);
-    const admin = (await c.query(`select public.admin_login('correct horse') r`)).rows[0].r;
-    const other = (await c.query(`select public.admin_login('correct horse') r`)).rows[0].r;
-    await c.query(`select public.set_teacher_pin('13579246')`);
+    await q('DELETE FROM sessions');
+    const admin = await adminToken();
+    const other = (await db.api.adminLogin(ADMIN_PW)).token;
+    await db.backend.setTeacherPin('13579246');
     const teacher = await tLogin(teacherA, '13579246');
-    await book(c, teacherA, at('09:00'), '081234567890');
-    const run = async (password: string, action: string) =>
-      (await c.query('select public.admin_maintenance($1, $2, $3) r', [admin.token, password, action])).rows[0].r;
+    await book(teacherA, at('09:00'), '081234567890');
+    const run = (password: string, action: string) => db.api.adminMaintenance(admin, password, action as never);
 
-    expect((await run('wrong', 'clear_bookings')).error).toBe('BAD_PASSWORD');
-    expect((await c.query('select count(*)::int n from public.slot_status')).rows[0].n).toBe(1);
+    expect(await outcome(run('wrong', 'clear_bookings'))).toBe('BAD_PASSWORD');
+    expect(await db.api.getSlots()).toHaveLength(1);
 
-    expect((await run('correct horse', 'sign_out_teachers')).count).toBe(1);
-    expect(await outcome(c.query('select public.teacher_schedule($1)', [teacher.token]))).toBe('SESSION_EXPIRED');
+    expect(await run(ADMIN_PW, 'sign_out_teachers')).toBe(1);
+    expect(await outcome(db.api.teacherSchedule(teacher.token))).toBe('SESSION_EXPIRED');
 
-    expect((await run('correct horse', 'sign_out_all')).count).toBe(1);
-    expect(await outcome(c.query('select public.admin_bookings($1)', [other.token]))).toBe('SESSION_EXPIRED');
-    expect(await outcome(c.query('select public.admin_bookings($1)', [admin.token]))).toBe('OK');
+    expect(await run(ADMIN_PW, 'sign_out_all')).toBe(1);
+    expect(await outcome(db.api.adminBookings(other))).toBe('SESSION_EXPIRED');
+    expect(await outcome(db.api.adminBookings(admin))).toBe('OK');
 
-    expect((await run('correct horse', 'clear_bookings')).count).toBe(1);
-    expect((await c.query('select count(*)::int n from public.slot_status')).rows[0].n).toBe(0);
+    expect(await run(ADMIN_PW, 'clear_bookings')).toBe(1);
+    expect(await db.api.getSlots()).toHaveLength(0);
   });
 
   it('changing the event date moves bookings with it; impossible time changes are refused', async () => {
-    await c.query(`select public.set_admin_password('correct horse')`);
-    const { token } = (await c.query(`select public.admin_login('correct horse') r`)).rows[0].r;
-    await book(c, teacherA, at('12:20'), '081234567890');
-    const newDate = (await c.query(`select to_char(event_date + 7, 'YYYY-MM-DD') d from public.settings`)).rows[0].d;
-    await c.query(`select public.admin_save_settings($1, $2, '08:30', '12:30', 10, true, '08:00', '12:00', 15)`, [token, newDate]);
-    const moved = await c.query(`select to_char(slot_start at time zone 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') s from public.slot_status`);
-    expect(moved.rows[0].s).toBe(`${newDate} 12:20`);
+    const token = await adminToken();
+    await book(teacherA, at('12:20'), '081234567890');
+    const newDate = new Date(Date.parse(eventDate) + 7 * 86_400_000).toISOString().slice(0, 10);
+    const s: Settings = {
+      eventDate: newDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15,
+    };
+    await db.api.adminSaveSettings(token, s);
+    expect((await db.api.getSlots())[0].slotStart).toBe(Date.parse(`${newDate}T12:20:00+07:00`));
     // Ending at 12.00 would orphan the 12.20 booking → refused, nothing changes.
-    expect(await outcome(c.query(`select public.admin_save_settings($1, $2, '08:30', '12:00', 10, true, '08:00', '12:00', 15)`, [token, newDate]))).toBe(
-      'SCHEDULE_CONFLICT',
-    );
-    const s = await c.query(`select day_end::text from public.settings`);
-    expect(s.rows[0].day_end).toBe('12:30:00');
+    expect(await outcome(db.api.adminSaveSettings(token, { ...s, dayEnd: '12:00' }))).toBe('SCHEDULE_CONFLICT');
+    expect((await db.api.getSettings()).dayEnd).toBe('12:30');
+  });
+
+  it('admin walk-ins, moves and blocks follow the same rules', async () => {
+    const token = await adminToken();
+    // Walk-in without a phone number, even when booking is closed.
+    await q('UPDATE settings SET booking_open = 0');
+    const w = await db.api.adminBook(token, { teacherId: teacherA, slotStart: at('09:00'), parentName: 'Pak Budi', childName: 'Cici', childClass: '8A', phone: '', lang: 'id' });
+    const b = await book(teacherB, at('09:00'), '081234567890').catch((e) => e.message);
+    expect(b).toBe('BOOKING_CLOSED');
+    await q('UPDATE settings SET booking_open = 1');
+    const p = await book(teacherB, at('09:10'), '081234567890', 'Dodi', '8A');
+
+    expect(await outcome(db.api.adminBlock(token, teacherA, at('09:00'), 'Break'))).toBe('SLOT_TAKEN');
+    expect(await outcome(db.api.adminBlock(token, teacherA, at('09:05'), 'Break'))).toBe('INVALID_SLOT');
+    await db.api.adminBlock(token, teacherA, at('09:10'), ' Break ');
+    expect(await outcome(db.api.adminMove(token, p.id, teacherA, at('09:10')))).toBe('SLOT_TAKEN');
+    expect(await outcome(db.api.adminMove(token, p.id, teacherA, at('09:05')))).toBe('INVALID_SLOT');
+    await db.api.adminMove(token, p.id, teacherA, at('09:20'));
+    const all = await db.api.adminBookings(token);
+    expect(all.map((x) => [x.kind, x.slotStart, x.note])).toEqual([
+      ['booking', at('09:00'), null],
+      ['blocked', at('09:10'), 'Break'],
+      ['booking', at('09:20'), null],
+    ]);
+    expect(all.find((x) => x.id === w.id)).toMatchObject({ phone: null, createdBy: 'admin', lang: 'id' });
+    expect(await db.api.adminSetRoomForSubject(token, (await teacherById(teacherA)).subject, 'Lab 1')).toBeGreaterThan(0);
+    expect((await teacherById(teacherA)).room).toBe('Lab 1');
+  });
+
+  it('live counters move when public data changes', async () => {
+    const before = (await (await fetch(`${db.url}/live`)).json()).data;
+    await book(teacherA, at('09:00'), '081234567890');
+    await new Promise((r) => setTimeout(r, 1100)); // the server caches /live for 1 s
+    const after = (await (await fetch(`${db.url}/live`)).json()).data;
+    expect(after.slots).toBeGreaterThan(before.slots);
+    expect(after.teachers).toBe(before.teachers);
+  });
+});
+
+describe('moving from Supabase', () => {
+  it('imports an export file: ids, times, notes and the old password hash all carry over', async () => {
+    const tId = '11111111-2222-4333-8444-555555555555';
+    const bId = '66666666-7777-4888-8999-000000000000';
+    // The old database hashed sha256(salt || ':' || secret).
+    const { createHash } = await import('node:crypto');
+    const hash = createHash('sha256').update('somesalt:old admin password').digest('hex');
+    const file = {
+      settings: {
+        event_date: eventDate, day_start: '08:30', day_end: '12:30', slot_minutes: 10, booking_open: 1,
+        sd_day_start: '08:00', sd_day_end: '12:00', sd_slot_minutes: 15, updated_at: '2026-10-01 01:02:03.000',
+      },
+      teachers: [{
+        id: tId, name: 'Imported Teacher', level: 'smp_sma', subject: 'Math', grades: '7,8', role: null, homeroom_class: null,
+        is_leadership: 0, room: 'R1', available: 1, sort_order: 1, slot_count: null, day_start: null, slot_minutes: null,
+        created_at: '2026-09-01 00:00:00.000',
+      }],
+      bookings: [{
+        id: bId, code: 'K7Q2M', teacher_id: tId, slot_start: new Date(at('09:10')).toISOString().slice(0, 19).replace('T', ' '),
+        kind: 'booking', status: 'booked', parent_name: 'Ibu Rina', child_name: 'Aisyah Putri', child_class: '8B',
+        phone: '6281234567890', child_key: 'aisyah putri', note: null, lang: 'id', created_by: 'parent', created_at: '2026-10-02 03:04:05.678',
+      }],
+      teacher_notes: [{ booking_id: bId, note: 'Imported note', updated_at: '2026-10-17 02:00:00.000' }],
+      secrets: [{ name: 'admin_password', salt: 'somesalt', hash }],
+    };
+    const { importData } = await import('../../server/importData.ts');
+    await expect(importData(db.pool, file, false)).rejects.toThrow(/--replace/);
+    expect(await importData(db.pool, file, true)).toEqual({ teachers: 1, bookings: 1, notes: 1, secrets: 1 });
+
+    expect((await db.api.getTeachers()).map((t) => [t.id, t.grades, t.room])).toEqual([[tId, [7, 8], 'R1']]);
+    const token = (await db.api.adminLogin('old admin password')).token;
+    const [b] = await db.api.adminBookings(token);
+    expect(b).toMatchObject({ id: bId, code: 'K7Q2M', slotStart: at('09:10'), lang: 'id', createdAt: Date.parse('2026-10-02T03:04:05.678Z') });
+    expect((await db.api.adminNotes(token))[bId]).toBe('Imported note');
+    // The imported booking still guards its slot and its parent.
+    expect(await outcome(book(tId, at('09:10'), '089999999999', 'Other'))).toBe('SLOT_TAKEN');
+    expect(await outcome(book(tId, at('09:20'), '+62 812 3456 7890', 'aisyah putri'))).toBe('ALREADY_BOOKED_TEACHER');
   });
 });

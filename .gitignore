@@ -11,3 +11,6 @@ report-upload.zip
 
 # Guides containing the teacher PIN / admin password
 docs/private/
+dist-api
+# Data exported from Supabase (parents' names and phone numbers)
+supabase-export.json

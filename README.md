@@ -6,7 +6,10 @@ Parents book a short consultation slot with a teacher from their phone. They
 don't need to install an app or create an account: they open a link or scan a
 QR code. Each teacher has only **one parent per time slot**, and the database
 enforces that. Parents, teachers, the venue TV and the admin all see slots
-update live.
+update live (within a few seconds).
+
+Everything runs on the school's own cPanel: the web app, a small Node.js
+server (the API) and a MySQL database.
 
 | Page | Who | Link |
 |---|---|---|
@@ -42,7 +45,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. Without Supabase settings the app runs in **demo
+Open http://localhost:5173. Without `VITE_API_URL` the app runs in **demo
 mode**: data is stored only in that browser, and tabs update each other live.
 
 - Admin password: `demo`
@@ -51,95 +54,120 @@ mode**: data is stored only in that browser, and tabs update each other live.
   board as it would look at 09.12 on the event day.
 
 > Demo mode is for previewing only. It is not secure and not shared between
-> devices. The real event needs Supabase (below).
+> devices. The real event needs the server and database (below).
 
 ---
 
-## Set up for the real event
+## How it fits together
 
-### 1. Create a Supabase project (free tier is enough)
-
-1. Go to https://supabase.com, create a project, and pick the **Southeast Asia
-   (Singapore)** region.
-2. Note the **database password** you choose.
-
-### 2. Fill in `.env`
-
-Copy `.env.example` to `.env` and fill in:
-
-| Setting | Where to find it |
-|---|---|
-| `VITE_SUPABASE_URL` | Supabase → Project Settings → API → Project URL |
-| `VITE_SUPABASE_ANON_KEY` | same page → `anon` / publishable key (**not** service_role) |
-| `SUPABASE_DB_URL` | Supabase → **Connect** → Session pooler → URI (put your DB password in it) |
-| `ADMIN_PASSWORD` | choose a long password for the admin page (8+ characters) |
-| `TEACHER_PIN` | the PIN all teachers share to sign in (4–10 digits) |
-
-`ADMIN_PASSWORD` and `SUPABASE_DB_URL` are used **only** by the setup command
-on your computer. They are never sent to the browser. Don't add `VITE_` to
-them.
-
-### 3. Create the database
-
-```bash
-npm run db:setup
+```
+phone / TV / admin browser
+   │  report.pribadidepok.sch.id        (static files: public_html/report)
+   │  report.pribadidepok.sch.id/api/…  (Node.js app: ~/ptc-api/app.cjs)
+   ▼
+Node.js API (server/)  ──►  MySQL database (cPanel → MySQL Databases)
 ```
 
-This creates the tables, security rules and booking functions, adds the
-teacher list, and sets the admin password. It is safe to run again: it never
-deletes bookings or teachers.
+The browser never talks to the database. It only calls the API, which checks
+every request and answers with exactly what that page may see.
 
-*No terminal access?* Paste `supabase/migrations/0001_schema.sql` and then
-`supabase/seed.sql` into Supabase → **SQL Editor** → Run. Then set the admin
-password by running this once in the SQL editor:
-`select public.set_admin_password('your-long-password');`
+---
 
-To change the admin password later, update `ADMIN_PASSWORD` in `.env` and run
-`npm run db:admin-password`.
+## Set up for the real event (once)
 
-**Teacher PIN.** Every teacher signs in with their name plus one shared PIN.
-`npm run db:setup` sets it from `TEACHER_PIN` only if no PIN exists yet, so
-re-running setup never resets it. Change it any time from **Admin → Event
-settings → Teacher PIN** (or update `.env` and run `npm run db:teacher-pin`).
-Changing it signs every teacher out. Without a terminal, run
-`select public.set_teacher_pin('12345678');` in the SQL editor.
+### 1. Create the MySQL database
 
-### 4. Check Realtime is on
+cPanel → **MySQL Databases**:
 
-The setup adds the `slot_status`, `teachers` and `settings` tables to Supabase
-Realtime. To check, go to Supabase → Database → Publications →
-`supabase_realtime`; all three should be listed.
+1. Create a database, e.g. `pribadisch_ptc`.
+2. Create a user, e.g. `pribadisch_ptc`, with a long random password.
+3. **Add user to database** with **ALL PRIVILEGES**.
 
-### 5. Put it online (cPanel, report.pribadidepok.sch.id)
+### 2. Get the code onto the server
 
-The site is served from the school's cPanel at `public_html/report`. cPanel
-can't build the app, so the built files live on a separate GitHub branch,
-`deploy`, which cPanel pulls.
-
-**Each release**
-
-1. Commit and push your changes to `main`.
-2. GitHub builds it by itself (Actions → **Build for cPanel**, about a
-   minute) and pushes the build to the `deploy` branch. To build by hand
-   instead, run `npm run deploy` (it checks `.env` has the real Supabase keys).
-3. cPanel → **Terminal**:
-
-   ```bash
-   cd ~/repositories/appointment && git pull && bash deploy.sh
-   ```
-
-   `deploy.sh` (in the branch) copies the files into `public_html/report`.
-
-**One-time setup** — cPanel → **Terminal**, clone the branch outside
-`public_html` (so `.git` is never served):
+cPanel → **Terminal**, clone the `deploy` branch outside `public_html` (so
+`.git` is never served), then install it once:
 
 ```bash
 git clone -b deploy --single-branch https://github.com/pribadi-school/appointment.git ~/repositories/appointment
 ```
 
-The `.htaccess` in the build makes links like `/board` work on refresh.
-Other hosts work too: build command `npm run build`, output folder `dist`,
-and an SPA fallback to `index.html`.
+```bash
+cd ~/repositories/appointment && bash deploy.sh
+```
+
+This puts the site in `public_html/report` and the API in `~/ptc-api`.
+
+### 3. Create the Node.js app
+
+cPanel → **Setup Node.js App** → **Create application**:
+
+| Field | Value |
+|---|---|
+| Node.js version | the newest offered (18 or later) |
+| Application mode | Production |
+| Application root | `ptc-api` |
+| Application URL | `report.pribadidepok.sch.id` / `api` |
+| Application startup file | `app.cjs` |
+
+Then, on the same page, add **Environment variables**:
+
+| Name | Value |
+|---|---|
+| `DB_HOST` | `localhost` |
+| `DB_NAME` | the database from step 1 (with the `pribadisch_` prefix) |
+| `DB_USER` | the user from step 1 |
+| `DB_PASSWORD` | that user's password |
+
+Click **Save**, then **Restart**. Check it works: open
+https://report.pribadidepok.sch.id/api/health. It should show `{"data":{"ok":true}}`.
+The API creates its tables by itself when it starts.
+
+### 4. Set the admin password, teacher PIN and teacher list
+
+Still on the Setup Node.js App page, copy the command at the top ("Enter to
+the virtual environment…"), run it in cPanel → **Terminal**, then:
+
+```bash
+ADMIN_PASSWORD='a-long-password' TEACHER_PIN='12345678' node app.cjs setup
+```
+
+This adds the starting teacher list (only if there are no teachers yet), sets
+the admin password, and sets the teacher PIN (only if none is set yet). It is
+safe to run again: it never deletes bookings or teachers.
+
+- Change the admin password: `ADMIN_PASSWORD='…' node app.cjs admin-password`
+- Change the teacher PIN: **Admin → Event settings → Teacher PIN**, or
+  `TEACHER_PIN='…' node app.cjs teacher-pin`. Changing it signs every teacher out.
+
+Typing the values on the command line keeps them out of every file. (They
+end up in the Terminal's history; run `history -c` afterwards if you share
+the cPanel account.)
+
+### 5. Moving from Supabase (only once, if you used the old version)
+
+On your computer, with the old `SUPABASE_DB_URL` in `.env`:
+
+```bash
+npm run db:export-supabase
+```
+
+This writes `supabase-export.json`: settings, teachers, bookings, teacher
+notes and the hashed admin password / teacher PIN (they keep working). The
+file contains **parents' names and phone numbers**: upload it with cPanel →
+File Manager to your home folder (**not** `public_html`), then in the Terminal
+(inside the virtual environment, step 4):
+
+```bash
+node app.cjs import ~/supabase-export.json --replace
+```
+
+```bash
+rm ~/supabase-export.json
+```
+
+`--replace` first deletes the teachers and bookings already in MySQL (e.g.
+the starting list from step 4). Delete the file from your computer too.
 
 ### 6. Before the day (from the Admin page, no code)
 
@@ -154,38 +182,66 @@ and an SPA fallback to `index.html`.
 
 ---
 
+## Releasing a change
+
+cPanel can't build the app, so the built files live on a separate GitHub
+branch, `deploy`: the site at the top, the API as one file in `server/`.
+
+1. Commit and push your changes to `main`.
+2. GitHub builds it by itself (Actions → **Build for cPanel**, about a
+   minute) and pushes the build to the `deploy` branch. To build by hand
+   instead, run `npm run deploy`.
+3. cPanel → **Terminal**:
+
+   ```bash
+   cd ~/repositories/appointment && git pull && bash deploy.sh
+   ```
+
+   `deploy.sh` copies the site into `public_html/report` (keeping the lines
+   cPanel added to its `.htaccess`), copies the API into `~/ptc-api`, and
+   restarts the API. Database changes are applied by the API when it starts.
+
+The `.htaccess` in the build makes links like `/board` work on refresh and
+leaves `/api` to the Node.js app.
+
+---
+
 ## How double booking is prevented
 
-- The database has a **UNIQUE constraint on (teacher_id, slot_start)**
-  (`bookings_teacher_slot_key`). Postgres itself refuses a second booking for
-  the same teacher and time, however the request arrives.
-- Parents book through one Postgres function, `book_slot`. It validates the
-  input and inserts in one step. If two parents tap the same slot at the same
+- The `bookings` table has a **UNIQUE key on (teacher_id, slot_start)**
+  (`bookings_teacher_slot_key`). MySQL itself refuses a second booking for the
+  same teacher and time, however the request arrives.
+- Parents book through one API call, `book`. It validates the input and
+  inserts in one transaction. If two parents tap the same slot at the same
   moment, exactly one insert wins and the other gets `SLOT_TAKEN`. That parent
   sees *"Sorry, this time was just booked by another parent. Please choose
   another time."* and returns to the time picker with fresh slots.
 - Two more rules: a phone number can't be in **two rooms at the same time**,
-  and a child can have only **one slot per teacher**. Because SD (15 min) and
-  SMP–SMA (10 min) slots have different lengths, "two rooms at once" means
-  *any overlap*, e.g. SD 08.30–08.45 blocks SMP 08.40. Bookings by the same
-  phone number are serialised with a lock, so even two simultaneous taps
+  and a child can have only **one slot per teacher** (UNIQUE key
+  `bookings_child_teacher_key`). Because SD (15 min) and SMP–SMA (10 min)
+  slots have different lengths, "two rooms at once" means *any overlap*,
+  e.g. SD 08.30–08.45 blocks SMP 08.40. Bookings by the same phone number
+  take a database lock (`GET_LOCK`) first, so even two simultaneous taps
   can't both pass.
 - An SD class can only be booked for an SD child (class 1–6), and SMP–SMA
   teachers only for classes 7A–12B.
-- These are proven by `tests/db/booking.test.ts` against a real PostgreSQL:
-  two simultaneous bookings, and ten simultaneous bookings, each give exactly
-  one success.
+- These are proven by `tests/db/booking.test.ts` against a real MariaDB and
+  the real API: two simultaneous bookings, ten simultaneous bookings, and one
+  parent firing many overlapping bookings at once each give exactly one
+  success.
 
 ## Privacy and security
 
-- Parent names and phone numbers are stored in the `private` schema, which
-  Supabase never exposes to browsers. Row Level Security is on for every table.
-- The public can read only `settings`, `teachers`, and `slot_status`.
-  `slot_status` shows *taken/done* plus a class and initial such as
-  "8B – A." for the venue board, and nothing else.
-- Every change goes through a checked Postgres function. The admin password
-  and the teacher PIN are stored only as salted hashes, never in the app's code. Logins create sessions that expire
-  (teachers after 18h, admin after 12h).
+- The browser never connects to the database. Database settings live only in
+  the Node.js app's environment variables on the server.
+- The public API gives only settings, teachers, and the slot list. The slot
+  list shows *taken/done* plus a class and initial such as "8B – A." for the
+  venue board, and nothing else. The live dashboard (`/now`) shows the
+  child's name and class for consultations within 3 hours of now, never the
+  parent's name or phone number.
+- Every change goes through a checked API call. The admin password and the
+  teacher PIN are stored only as salted hashes, never in the app's code.
+  Logins create sessions that expire (teachers after 18h, admin after 12h).
 - **Teachers sign in with their name and the shared teacher PIN.** A teacher
   sees only their own schedule (parent names and WhatsApp numbers). After 10
   wrong PINs, that teacher's sign-in pauses for 10 minutes; the limit is per
@@ -194,41 +250,65 @@ and an SPA fallback to `index.html`.
   to teachers, and change it if it leaks.
 - "My schedule" requires **both** the WhatsApp number **and** the child's name.
 
+## Live updates
+
+Each open page asks the API "has anything changed?" every 4 seconds while it
+is on screen (`/api/live`, a few bytes), and reloads only what changed. Pages
+in the background don't ask. If the connection drops, the live dot in the
+header goes grey and the page catches up when it's back.
+
 ## Timezone
 
 Everything runs on **Asia/Jakarta (WIB)**, whatever timezone a visitor's phone
-uses. Times show as 09.10.
+uses. Times show as 09.10. The database stores times in UTC.
 
 ---
 
 ## For developers
 
 ```
+server/             the API: main.ts (entry + setup/import commands), http.ts (routes),
+                    logic.ts (every booking rule), schema.ts (tables, migrations), db.ts
 src/
   pages/            BookPage (+ book/ steps), MySchedulePage, BoardPage, TeacherPage, admin/
   components/       UI building blocks (Button, BottomSheet, Header, Toast …)
-  lib/api/          supabaseApi.ts (real), demoApi.ts (offline demo), api.ts (interface)
+  lib/api/          serverApi.ts (real), demoApi.ts (offline demo), api.ts (interface)
   lib/i18n.tsx      all text in English + Bahasa Indonesia
-  lib/live.tsx      Realtime subscription, change animation, safety polling
-  data/seedTeachers.ts   initial teacher list (→ supabase/seed.sql)
-supabase/
-  migrations/0001_schema.sql   tables, RLS, functions, Realtime
-  seed.sql                     generated: npm run seed:generate
+  lib/live.tsx      live changes, change animation, safety polling
+  data/seedTeachers.ts   starting teacher list (added by setup to an empty database)
 design-system/sekolah-pribadi-depok/
   MASTER.md                    the school design system (source of truth)
   pages/appointment-app.md     what this app adds (status colours, live dot …)
 tests/
-  db/    real-Postgres tests (concurrency, RLS, rules)
+  db/    real-MariaDB + real-API tests (concurrency, privacy, rules, import)
   e2e/   Playwright: full parent flow at 360px in EN + ID, 768px, staff pages
 ```
 
+**Local development with the real API.** Install MariaDB (`brew install
+mariadb`), create a database and user, and put `DB_HOST`, `DB_NAME`,
+`DB_USER`, `DB_PASSWORD`, `ADMIN_PASSWORD`, `TEACHER_PIN` and
+`VITE_API_URL=/api` in `.env` (see `.env.example`). Then:
+
+```bash
+npm run db:setup
+```
+
+```bash
+npm run dev:api
+```
+
+and `npm run dev` in a second terminal. Vite forwards `/api` to the API on
+port 3001.
+
 | Command | What it does |
 |---|---|
-| `npm run dev` | local dev server |
-| `npm run build` | type-check + production build into `dist/` |
-| `npm run test:db` | database tests (downloads nothing; uses embedded PostgreSQL) |
+| `npm run dev` | web app dev server (demo mode unless `VITE_API_URL` is set) |
+| `npm run dev:api` | API server on port 3001, restarts on changes |
+| `npm run build` | type-check + build the site into `dist/` and the API into `dist-api/app.cjs` |
+| `npm run db:setup` | tables + starting teachers + admin password + teacher PIN (local database) |
+| `npm run test:db` | API + database tests (starts a throw-away MariaDB from your PATH, or uses `TEST_DATABASE_URL`) |
 | `npm run test:e2e` | browser tests in demo mode (uses installed Edge; set `PW_CHANNEL=chrome` for Chrome) |
-| `npm run seed:generate` | rebuild `supabase/seed.sql` from `src/data/seedTeachers.ts` |
+| `npm run db:export-supabase` | one-time export from the old Supabase database |
 
 Placeholders to confirm: the **event date** (default 17 October 2026) and the
 **room names** are placeholders. Change both from the Admin page.

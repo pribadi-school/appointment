@@ -1,12 +1,11 @@
 /**
- * Picks the backend: Supabase when VITE_SUPABASE_URL and
- * VITE_SUPABASE_ANON_KEY are set (see .env.example), otherwise the offline demo.
+ * Picks the backend: the Node.js + MySQL server when VITE_API_URL is set
+ * (normally "/api", see .env.example), otherwise the offline demo.
  */
 import { createDemoApi } from './demoApi';
-import { createSupabaseApi } from './supabaseApi';
+import { createServerApi } from './serverApi';
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const url = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
 
-export const api = url && key ? createSupabaseApi(url, key) : createDemoApi();
+export const api = url ? createServerApi(url) : createDemoApi();
 export type { Api, BookInput, LiveTopic } from './api';

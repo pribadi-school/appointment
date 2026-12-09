@@ -1,5 +1,5 @@
 /**
- * OFFLINE DEMO backend. Used automatically when no Supabase URL is set.
+ * OFFLINE DEMO backend. Used automatically when no API URL (VITE_API_URL) is set.
  * Data lives in this browser's localStorage and is shared live between tabs
  * (open the board in one tab and book in another to see real-time updates).
  *

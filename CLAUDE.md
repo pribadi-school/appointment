@@ -7,8 +7,9 @@ consultation slot with a teacher from their phone, no account needed.
 README.md is the user-facing guide (setup, deploy, how booking works) — read
 it first; this file is what's easy to get wrong while changing the code.
 
-Stack: React 19 + Vite + TypeScript, Tailwind v4, Supabase (Postgres +
-Realtime), hosted on Vercel. GitHub: `pribadi-school/appointment`, branch `main`.
+Stack: React 19 + Vite + TypeScript, Tailwind v4; API = Node.js (`server/`,
+plain `node:http` + `mysql2`) on MySQL/MariaDB; everything hosted on the
+school's cPanel. GitHub: `pribadi-school/appointment`, branch `main`.
 
 Sister project: the school website lives in `../app/public` (WordPress), its
 own repo `pribadi-school/pribadi-school`. The two share a design system but
@@ -35,13 +36,18 @@ Hard rules:
 ## Two modes
 
 `src/lib/api/index.ts` picks the backend (`api.ts` is the shared interface):
-- **supabase** when `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are set
-  (in `.env` locally, in Vercel env vars in production).
-- **demo** when they're empty: everything in this browser's storage, admin
+- **server** when `VITE_API_URL` is set (`/api`; the production build always
+  sets it): `serverApi.ts` calls the Node.js API in `server/`.
+- **demo** when it's empty: everything in this browser's storage, admin
   password `demo`. Use it to preview UI changes without touching real data.
 
-Any feature added to `supabaseApi.ts` must also exist in `demoApi.ts`, or demo
-mode (and the e2e tests, which run in demo mode) break.
+Any call added to the API needs all four: `server/logic.ts` (the rule),
+`server/http.ts` (the route), `serverApi.ts` and `demoApi.ts` — or demo mode
+(and the e2e tests, which run in demo mode) break.
+
+Live updates are polling, not push: pages poll `GET /api/live` (change
+counters in `live_versions`) every 4 s while visible. Every write that changes
+public data must call `bump(...)` for its topic after committing.
 
 ## Two levels (SD and SMP–SMA)
 
@@ -55,81 +61,103 @@ its own day and slot length (`settings.day_*`/`slot_minutes` vs `sd_*`), so:
   teacher)` / `teacherMinutes` from `src/lib/time.ts`. Grids (board,
   dashboard) are one per level, columns = `levelGrid()` (every start any
   teacher has).
-- SQL: `teacher_slot_ok(teacher, slot)` / `teacher_minutes(teacher)`; class must fit the level
-  (`class_fits_level`); "one room at a time" is an *overlap* check
-  (`parent_overlaps`) under a per-phone advisory lock, not equal start times.
+- Server: `teacherSlotOk(settings, teacher, slot)` / `teacherMinutes` in
+  `server/logic.ts`; class must fit the level (`classFitsLevel`); "one room
+  at a time" is an *overlap* check (`parentOverlaps`) under a per-phone
+  `GET_LOCK` (`parentLockName`, includes the DB name — lock names are shared
+  by every database on a shared host), not equal start times.
 - Show SD classes with `classLabel()` ("Grade 3" / "Kelas 3"), never the raw "3".
 
 ## Database rules — don't weaken these
 
 The guarantees in README "How double booking is prevented" and "Privacy and
-security" are enforced by the database, not the UI:
-- `bookings_teacher_slot_key` UNIQUE(teacher_id, slot_start), plus the
-  one-room-at-a-time and one-slot-per-teacher-per-child rules.
-- All writes go through checked Postgres functions (`book_slot`, …); parent
-  names/phones live in the `private` schema; RLS is on for every table.
-- Never expose the service_role key or read `private` from the browser.
-- Teacher sign-in = name + ONE shared PIN (`teacher_login(id, pin)`), stored
-  hashed in `private.secrets` ('teacher_pin'). Never check the PIN in the
-  browser or put it in code/git. Wrong-PIN lock-out is keyed per teacher
+security" are enforced by the database and the API, not the UI:
+- UNIQUE keys on `bookings`: `bookings_teacher_slot_key` (teacher_id,
+  slot_start), `bookings_parent_slot_key`, `bookings_child_teacher_key`.
+  Blocked slots/walk-ins have `phone` NULL so the last two skip them (MySQL has
+  no partial indexes). Duplicate-key errors are mapped to friendly codes by
+  key name (`mapDuplicate`), so don't rename keys.
+- All writes go through `server/logic.ts`, in `tx()` (READ COMMITTED,
+  deadlock retry, optional named lock held until after COMMIT). The browser
+  never reaches MySQL; DB credentials live only in the server's env.
+- Public endpoints (`settings`, `teachers`, `slots`, `now-board`, `live`) must
+  never return parent names or phones (`now-board`: child name + class only).
+- Teacher sign-in = name + ONE shared PIN (`teacherLogin`), stored as a
+  salted SHA-256 in `secrets` ('teacher_pin') — same format as the old
+  Supabase DB so imported hashes work. Never check the PIN in the browser or
+  put it in code/git. Wrong-PIN lock-out is keyed per teacher
   (`teacher:<id>`) on purpose — a global counter lets anyone lock all
-  teachers out. `db:setup` only sets the PIN if none exists; changing it
-  (Admin page / `db:teacher-pin`) signs every teacher out.
+  teachers out. `setup` only sets the PIN if none exists; changing it
+  (Admin page / `teacher-pin` command) signs every teacher out.
+- Works on MySQL 8+ and MariaDB 10.3+: keep SQL portable (`LOCK IN SHARE
+  MODE`, no `FOR SHARE`, no CHECK reliance — validate in logic.ts; strict
+  sql_mode is set per connection).
 
-Schema changes go in `supabase/migrations/` (currently one file,
-`0001_schema.sql`, re-runnable). `npm run db:setup` applies it and never
-deletes bookings or teachers. Run `npm run test:db` after any SQL change —
-it proves the concurrency guarantees against a real (embedded) Postgres.
+Schema changes: append a new migration to `MIGRATIONS` in `server/schema.ts`
+(never edit one that already ran; MySQL DDL can't roll back, so each
+statement must be safe to re-run). The API applies pending migrations on
+start. Run `npm run test:db` after any server/SQL change — it proves the
+concurrency guarantees against a real (throw-away) MariaDB through the real
+HTTP API.
 
-Teacher list: edit `src/data/seedTeachers.ts`, then `npm run seed:generate`
-to rebuild `supabase/seed.sql`. Never hand-edit seed.sql.
+Teacher list: edit `src/data/seedTeachers.ts`; `setup` adds it to an empty
+database (per level). After that, teachers are edited from the Admin page.
 
 ## Secrets
 
-`.env` is git-ignored and must stay that way. It holds:
-- `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` — public by design (they ship
-  to the browser); RLS is what protects data.
-- `SUPABASE_DB_URL` (contains the DB password), `ADMIN_PASSWORD` and
-  `TEACHER_PIN` — used only by `npm run db:setup` on the local machine. Never prefix with `VITE_`
-  (that would ship them to every visitor), never commit, never paste in chat.
+`.env` is git-ignored and must stay that way (so is `supabase-export.json`,
+which holds parents' data). Locally `.env` holds:
+- `VITE_API_URL` — public by design (`/api`).
+- `DB_*`, `ADMIN_PASSWORD`, `TEACHER_PIN` — for `npm run dev:api` /
+  `db:setup` against a local database. Never prefix with `VITE_` (that would
+  ship them to every visitor), never commit, never paste in chat. On cPanel
+  the `DB_*` values are set in Setup Node.js App → Environment variables;
+  never put them in `.github/workflows/deploy.yml`.
 
 ## Hosting
 
-Hosted on the school's cPanel (Niagahoster, user `pribadisch`) as
-**report.pribadidepok.sch.id** (subdomain folder `public_html/report`), not on
-Vercel. The database stays on Supabase.
+All on the school's cPanel (Niagahoster, user `pribadisch`):
+- Site: **report.pribadidepok.sch.id** = `public_html/report` (static files).
+- API: cPanel "Setup Node.js App" (Passenger), app root `~/ptc-api`, URL
+  `report.pribadidepok.sch.id/api`, startup file `app.cjs`. The router
+  accepts paths with or without the `/api` prefix.
+- Database: cPanel MySQL (`localhost`).
 
 cPanel can't build, so built files go on a separate branch, `deploy`
-(generated — never edit it by hand). On the server, `~/repositories/appointment`
-is a clone of `deploy` (outside `public_html`, so `.git` is never served); the
-branch's `deploy.sh` copies the files into `public_html/report`.
+(generated — never edit it by hand): the site at the top, the API bundled
+into one file `server/app.cjs` (mysql2 included; `vite.server.config.ts`,
+target node18). On the server, `~/repositories/appointment` is a clone of
+`deploy` (outside `public_html`, so `.git` is never served); the branch's
+`deploy.sh` copies the site into `public_html/report` (keeping cPanel's
+CLOUDLINUX PASSENGER block in `.htaccess`), copies the API into `~/ptc-api`
+and touches `tmp/restart.txt`.
 
 To release a change:
 1. Commit and push to `main`.
 2. `.github/workflows/deploy.yml` then runs `npm run deploy` on GitHub by
-   itself (the public Supabase URL/anon key are in that file; never add the
-   DB URL, admin password or teacher PIN there). By hand, `npm run deploy`
-   (`scripts/publish-deploy.ts`) refuses a dirty tree and checks `.env` has the real
-   `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` — Vite bakes them into the
-   files, and built with them empty the live site silently runs in demo mode —
-   then builds and pushes `dist/` + `.cpanel.yml` to `deploy`.
+   itself. By hand, `npm run deploy` (`scripts/publish-deploy.ts`) refuses a
+   dirty tree, builds with `VITE_API_URL=/api` (built without it the live
+   site would silently run in demo mode), and pushes `dist/` + `server/` +
+   `deploy.sh` to `deploy`.
 3. cPanel → Terminal:
    `cd ~/repositories/appointment && git pull && bash deploy.sh`
 
 The `deploy` branch keeps linear history on purpose: the server does a plain
 `git pull`, which fails on a force-pushed branch.
 
-Supabase free projects pause after 7 days without activity: open the
-Supabase dashboard a few days before the event and resume it if paused.
+Server commands (cPanel Terminal, inside the Node app's virtualenv, in
+`~/ptc-api`): `node app.cjs setup | admin-password | teacher-pin | import
+<file> [--replace]`. README "Set up for the real event" has the details.
 
 ## Everyday commands
 
 | Command | Use |
 |---|---|
-| `npm run dev` | local dev server, http://localhost:5173 |
-| `npm run build` | type-check + production build — run before pushing |
-| `npm run test:db` | database/concurrency tests |
-| `npm run test:e2e` | browser tests (demo mode, 360px + 768px, EN + ID) |
+| `npm run dev` | local dev server, http://localhost:5173 (proxies `/api` → 3001) |
+| `npm run dev:api` | local API on 3001 (needs `DB_*` in `.env` and a MySQL/MariaDB) |
+| `npm run build` | type-check + site (`dist/`) + API bundle (`dist-api/app.cjs`) — run before pushing |
+| `npm run test:db` | API + database/concurrency tests (throw-away MariaDB from PATH) |
+| `npm run test:e2e` | browser tests (demo mode, 360px + 768px, EN + ID; `PW_CHANNEL=chrome` on a Mac) |
 
 ## Other conventions
 

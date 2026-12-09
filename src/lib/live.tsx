@@ -1,6 +1,6 @@
 /**
  * Live public data shared by every screen: event settings, teachers and the
- * public slot status. Subscribes to Supabase Realtime once, refetches on any
+ * public slot status. Subscribes to live changes once (the API is polled), refetches on any
  * change, and remembers which slots changed so they can animate.
  *
  * Safety nets so screens never go stale: refetch when the tab becomes

@@ -1,8 +1,8 @@
 /**
  * Everything the app can ask the server. Two implementations:
- *   - supabaseApi.ts: the real thing (Postgres functions + Realtime)
+ *   - serverApi.ts: the real thing (Node.js API in server/, MySQL)
  *   - demoApi.ts:     offline demo that runs in the browser, used when no
- *                     Supabase URL is configured
+ *                     API URL (VITE_API_URL) is configured
  */
 import type {
   Booking,
@@ -20,7 +20,7 @@ export type LiveTopic = 'slots' | 'teachers' | 'settings';
 export type BookInput = ParentDetails & { teacherId: string; slotStart: number; lang: Lang };
 
 export interface Api {
-  mode: 'supabase' | 'demo';
+  mode: 'server' | 'demo';
 
   // Public data
   getSettings(): Promise<Settings>;

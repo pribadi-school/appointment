@@ -1,0 +1,735 @@
+/**
+ * Every rule of the booking system, ported from the old Postgres functions
+ * (supabase/migrations/0001_schema.sql in git history). One function per
+ * call the app can make; server/http.ts exposes them.
+ *
+ * The guarantees (README "How double booking is prevented"):
+ *   - one booking per teacher per slot: UNIQUE bookings_teacher_slot_key;
+ *     of two simultaneous inserts MySQL lets exactly one win.
+ *   - a parent is in one room at a time: every booking/move by a phone number
+ *     runs under that number's GET_LOCK, and checks for an overlapping
+ *     booking inside the lock.
+ *   - one slot per teacher per child: UNIQUE bookings_child_teacher_key.
+ *
+ * Errors are thrown as ApiError(code); the codes match ERROR_CODES in
+ * src/lib/types.ts.
+ */
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { childKey, firstNameKey, normalizePhone } from '../src/lib/phone.ts';
+import type { Booking, BusySlot, PublicSlot, Settings, Teacher } from '../src/lib/types.ts';
+import { duplicateKey, exec, one, parentLockName, rows, tx, type Conn, type Pool, type Row } from './db.ts';
+
+export class ApiError extends Error {
+  code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+const fail = (code: string): never => {
+  throw new ApiError(code);
+};
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+const TZ_OFFSET_MS = 7 * 3600_000; // Asia/Jakarta, no daylight saving
+const CLASS_RE = /^((7|8|9|10|11|12)[A-Z]|[1-6])$/;
+const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)(:00)?$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const STATUSES = ['booked', 'done', 'no_show'] as const;
+
+/** epoch ms → 'YYYY-MM-DD HH:MM:SS.mmm' (UTC) for DATETIME columns */
+export const sqlTime = (ms: number) => new Date(ms).toISOString().slice(0, 23).replace('T', ' ');
+/** DATETIME string (UTC) → epoch ms */
+export const fromSqlTime = (s: unknown) => Date.parse(String(s).replace(' ', 'T') + 'Z');
+/** 'HH:MM[:SS]' → minutes after midnight */
+const minutes = (t: string) => {
+  const [h, m] = t.split(':').map(Number);
+  return h * 60 + m;
+};
+/** 'HH:MM:SS' → 'HH:MM' */
+const hhmm = (t: unknown) => (t == null ? null : String(t).slice(0, 5).padStart(5, '0'));
+const str = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : String(v));
+const trimOrNull = (v: unknown) => str(v).trim() || null;
+const charLen = (s: string) => [...s].length;
+
+const randomToken = () => randomBytes(32).toString('hex');
+export const hashSecret = (salt: string, secret: string) => createHash('sha256').update(`${salt}:${secret}`, 'utf8').digest('hex');
+const sameHash = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+const newCode = () => Array.from({ length: 5 }, () => CODE_CHARS[randomInt(32)]).join('');
+
+function parseSlot(v: unknown): number {
+  const ms = typeof v === 'number' ? v : Date.parse(str(v));
+  if (!Number.isFinite(ms)) fail('INVALID_SLOT');
+  return ms;
+}
+
+/** The phone typed by a parent, normalised, or INVALID_PHONE. */
+function phoneOrFail(p: unknown): string {
+  return normalizePhone(str(p)) ?? fail('INVALID_PHONE');
+}
+
+// ---------------------------------------------------------------------------
+// Row mapping
+// ---------------------------------------------------------------------------
+
+type SettingsRow = Row & {
+  event_date: string; day_start: string; day_end: string; slot_minutes: number; booking_open: number;
+  sd_day_start: string; sd_day_end: string; sd_slot_minutes: number;
+};
+type TeacherRow = Row & {
+  id: string; level: string; available: number; slot_count: number | null; day_start: string | null; slot_minutes: number | null;
+};
+type BookingRow = Row & {
+  id: string; code: string; teacher_id: string; slot_start: string; kind: string; status: string;
+  parent_name: string | null; child_name: string | null; child_class: string | null; phone: string | null;
+  child_key: string | null; note: string | null; lang: string; created_by: string; created_at: string;
+};
+
+export const toSettings = (r: SettingsRow): Settings => ({
+  eventDate: r.event_date,
+  dayStart: hhmm(r.day_start)!,
+  dayEnd: hhmm(r.day_end)!,
+  slotMinutes: r.slot_minutes,
+  bookingOpen: Boolean(r.booking_open),
+  sdDayStart: hhmm(r.sd_day_start)!,
+  sdDayEnd: hhmm(r.sd_day_end)!,
+  sdSlotMinutes: r.sd_slot_minutes,
+});
+
+export const toTeacher = (r: Row): Teacher => ({
+  id: r.id as string,
+  name: r.name as string,
+  level: r.level === 'sd' ? 'sd' : 'smp_sma',
+  slotCount: (r.slot_count as number | null) ?? null,
+  dayStart: hhmm(r.day_start),
+  slotMinutes: (r.slot_minutes as number | null) ?? null,
+  subject: (r.subject as string | null) ?? null,
+  grades: str(r.grades).split(',').filter(Boolean).map(Number),
+  role: (r.role as string | null) ?? null,
+  homeroomClass: (r.homeroom_class as string | null) ?? null,
+  isLeadership: Boolean(r.is_leadership),
+  room: (r.room as string | null) ?? null,
+  available: Boolean(r.available),
+  sortOrder: Number(r.sort_order ?? 0),
+});
+
+const toBooking = (b: BookingRow): Booking => ({
+  id: b.id,
+  code: b.code,
+  teacherId: b.teacher_id,
+  slotStart: fromSqlTime(b.slot_start),
+  kind: b.kind as Booking['kind'],
+  status: b.status as Booking['status'],
+  parentName: b.parent_name,
+  childName: b.child_name,
+  childClass: b.child_class,
+  phone: b.phone,
+  note: b.note,
+  lang: b.lang === 'id' ? 'id' : 'en',
+  createdBy: b.created_by === 'admin' ? 'admin' : 'parent',
+  createdAt: fromSqlTime(b.created_at),
+});
+
+// ---------------------------------------------------------------------------
+// The slot grid
+// ---------------------------------------------------------------------------
+
+type Grid = { level: string; slot_count: number | null; day_start: string | null; slot_minutes: number | null };
+
+/** A teacher's slot length: their own, else their level's. */
+const teacherMinutes = (s: SettingsRow, t: Grid) => t.slot_minutes ?? (t.level === 'sd' ? s.sd_slot_minutes : s.slot_minutes);
+
+/**
+ * Is this the start of one of this teacher's slots on the event day? The
+ * level gives the day (start, end, slot length); a teacher can override the
+ * first slot, the length and the number of slots (null = until the level's end).
+ */
+export function teacherSlotOk(s: SettingsRow, t: Grid, slotMs: number): boolean {
+  const local = new Date(slotMs + TZ_OFFSET_MS).toISOString(); // 'YYYY-MM-DDTHH:MM:SS.mmmZ' in WIB
+  if (local.slice(0, 10) !== s.event_date || local.slice(17, 23) !== '00.000') return false;
+  const tMin = Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
+  const sd = t.level === 'sd';
+  const dStart = minutes(t.day_start ?? (sd ? s.sd_day_start : s.day_start));
+  const dEnd = minutes(sd ? s.sd_day_end : s.day_end);
+  const len = teacherMinutes(s, t);
+  if (tMin < dStart || (tMin - dStart) % len !== 0) return false;
+  if (t.slot_count != null) return (tMin - dStart) / len < t.slot_count;
+  return tMin + len <= dEnd;
+}
+
+/** SD: '1'…'6'; SMP–SMA: '7A'…'12Z'. */
+const classFitsLevel = (cls: string | null, level: string) =>
+  level === 'sd' ? /^[1-6]$/.test(cls ?? '') : /^(7|8|9|10|11|12)[A-Z]$/.test(cls ?? '');
+
+// ---------------------------------------------------------------------------
+// Live versions (what /api/live reports)
+// ---------------------------------------------------------------------------
+
+type Topic = 'slots' | 'teachers' | 'settings';
+
+/** Tell polling phones that something changed. Called after the change is committed. */
+async function bump(pool: Pool, ...topics: Topic[]) {
+  await pool.query('UPDATE live_versions SET version = version + 1 WHERE topic IN (?)', [topics]);
+}
+
+// ---------------------------------------------------------------------------
+// The backend
+// ---------------------------------------------------------------------------
+
+export type BookArgs = {
+  teacherId: string; slotStart: number | string; parentName: string; childName: string;
+  childClass: string; phone: string; lang?: string;
+};
+
+export function createBackend(pool: Pool, database: string, clock: () => number = Date.now) {
+  const settingsRow = async (c: Pool | Conn, lock = '') =>
+    (await one<SettingsRow>(c, `SELECT * FROM settings WHERE id = 1 ${lock}`))!;
+
+  async function requireSession(token: unknown, role: 'admin' | 'teacher') {
+    const s = await one<{ token: string; teacher_id: string | null }>(
+      pool,
+      'SELECT token, teacher_id FROM sessions WHERE token = ? AND role = ? AND expires_at > ?',
+      [str(token), role, sqlTime(clock())],
+    );
+    return s ?? fail('SESSION_EXPIRED');
+  }
+
+  const failures = async (key: string, windowMin: number) =>
+    (await one<{ n: number }>(pool, 'SELECT COUNT(*) AS n FROM login_failures WHERE lock_key = ? AND at > ?', [
+      key,
+      sqlTime(clock() - windowMin * 60_000),
+    ]))!.n;
+  const addFailure = (key: string) =>
+    pool.query('INSERT INTO login_failures (lock_key, at) VALUES (?, ?)', [key, sqlTime(clock())]);
+  const secret = (name: string) => one<{ salt: string; hash: string }>(pool, 'SELECT salt, hash FROM secrets WHERE name = ?', [name]);
+
+  async function newSession(role: 'admin' | 'teacher', teacherId: string | null, hours: number) {
+    const token = randomToken();
+    const expiresAt = clock() + hours * 3600_000;
+    await pool.query('DELETE FROM sessions WHERE expires_at < ?', [sqlTime(clock())]);
+    await pool.query('INSERT INTO sessions (token, role, teacher_id, expires_at) VALUES (?, ?, ?, ?)', [
+      token, role, teacherId, sqlTime(expiresAt),
+    ]);
+    return { token, expiresAt, ...(teacherId ? { teacherId } : {}) };
+  }
+
+  /** The admin must type the password again for dangerous actions; counts toward the admin lock-out. */
+  async function recheckAdminPassword(password: unknown) {
+    if ((await failures('admin', 15)) >= 30) fail('LOCKED');
+    const sec = await secret('admin_password');
+    if (!sec || !sameHash(hashSecret(sec.salt, str(password)), sec.hash)) {
+      await addFailure('admin');
+      fail('BAD_PASSWORD');
+    }
+  }
+
+  async function storeTeacherPin(pin: unknown) {
+    const p = str(pin);
+    if (!/^[0-9]{4,10}$/.test(p)) fail('INVALID_PIN');
+    const salt = randomToken();
+    await tx(pool, async (c) => {
+      await c.query(
+        'INSERT INTO secrets (name, salt, hash) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE salt = VALUES(salt), hash = VALUES(hash)',
+        ['teacher_pin', salt, hashSecret(salt, p)],
+      );
+      await c.query(`DELETE FROM sessions WHERE role = 'teacher'`);
+      await c.query(`DELETE FROM login_failures WHERE lock_key LIKE 'teacher:%'`);
+    });
+  }
+
+  /** Does this phone already have a booking overlapping [slot, slot + len)? (Caller holds the phone's lock.) */
+  async function parentOverlaps(c: Conn, s: SettingsRow, phone: string, slotMs: number, len: number, exclude: string | null) {
+    const mine = await rows<BookingRow & Grid>(
+      c,
+      `SELECT b.id, b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes
+         FROM bookings b JOIN teachers t ON t.id = b.teacher_id
+        WHERE b.phone = ? AND b.kind = 'booking'`,
+      [phone],
+    );
+    return mine.some((b) => {
+      if (b.id === exclude) return false;
+      const start = fromSqlTime(b.slot_start);
+      return start < slotMs + len * 60_000 && slotMs < start + teacherMinutes(s, b) * 60_000;
+    });
+  }
+
+  /** Turn a duplicate-key error into the friendly code; rethrow anything else. */
+  function mapDuplicate(e: unknown): never {
+    const key = duplicateKey(e);
+    if (key === 'bookings_teacher_slot_key') fail('SLOT_TAKEN');
+    if (key === 'bookings_parent_slot_key') fail('PARENT_BUSY');
+    if (key === 'bookings_child_teacher_key') fail('ALREADY_BOOKED_TEACHER');
+    if (key) fail('UNKNOWN');
+    throw e;
+  }
+
+  /** Insert a row, drawing a new booking code if the random one already exists. */
+  async function insertWithCode(c: Conn, sql: string, params: (code: string) => unknown[]) {
+    for (let tries = 0; ; tries++) {
+      const code = newCode();
+      try {
+        await c.query(sql, params(code));
+        return code;
+      } catch (e) {
+        if (duplicateKey(e) === 'bookings_code_key' && tries < 5) continue;
+        throw e;
+      }
+    }
+  }
+
+  /**
+   * The one place a parent booking is inserted: by parents (book) and by the
+   * admin for walk-ins (adminBook, where the phone is optional).
+   */
+  async function insertBooking(a: BookArgs, createdBy: 'parent' | 'admin', checkOpen: boolean) {
+    const parentName = str(a.parentName).trim();
+    const childName = str(a.childName).trim().replace(/\s+/g, ' ');
+    const childClass = str(a.childClass).trim().toUpperCase();
+    if (
+      charLen(parentName) < 2 || charLen(parentName) > 80 ||
+      charLen(childName) < 2 || charLen(childName) > 80 ||
+      !CLASS_RE.test(childClass)
+    ) fail('INVALID_INPUT');
+    const phone = createdBy === 'admin' && str(a.phone).trim() === '' ? null : phoneOrFail(a.phone);
+    const slotMs = parseSlot(a.slotStart);
+    const teacherId = str(a.teacherId);
+
+    const run = async (c: Conn) => {
+      // Shared locks: settings and the teacher can't change under this booking.
+      const s = await settingsRow(c, 'LOCK IN SHARE MODE');
+      if (checkOpen && !s.booking_open) fail('BOOKING_CLOSED');
+      const t = await one<TeacherRow>(c, 'SELECT * FROM teachers WHERE id = ? LOCK IN SHARE MODE', [teacherId]);
+      if (!t || !t.available) fail('TEACHER_UNAVAILABLE');
+      // An SD child books SD classes only, an SMP–SMA child SMP–SMA teachers only.
+      if (!classFitsLevel(childClass, t!.level)) fail('INVALID_INPUT');
+      if (!teacherSlotOk(s, t!, slotMs)) fail('INVALID_SLOT');
+      if (phone && (await parentOverlaps(c, s, phone, slotMs, teacherMinutes(s, t!), null))) fail('PARENT_BUSY');
+      const id = randomUUID();
+      try {
+        const code = await insertWithCode(
+          c,
+          `INSERT INTO bookings (id, code, teacher_id, slot_start, kind, parent_name, child_name, child_class, phone, child_key, lang, created_by, created_at)
+           VALUES (?, ?, ?, ?, 'booking', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (code) => [
+            id, code, teacherId, sqlTime(slotMs), parentName, childName, childClass, phone, childKey(childName),
+            a.lang === 'id' ? 'id' : 'en', createdBy, sqlTime(clock()),
+          ],
+        );
+        return { id, code };
+      } catch (e) {
+        return mapDuplicate(e);
+      }
+    };
+    // The per-phone lock makes "one room at a time" safe against a parent
+    // booking two overlapping slots at the same instant.
+    const out = await tx(pool, run, phone ? parentLockName(database, phone) : undefined);
+    await bump(pool, 'slots');
+    return out;
+  }
+
+  const bookingsWhere = async (where: string, params: unknown[], order = 'slot_start') =>
+    (await rows<BookingRow>(pool, `SELECT * FROM bookings WHERE ${where} ORDER BY ${order}`, params)).map(toBooking);
+
+  const notesMap = (list: { booking_id: string; note: string }[]) => Object.fromEntries(list.map((n) => [n.booking_id, n.note]));
+
+  return {
+    // ----------------------------------------------------------- public data
+    async getSettings(): Promise<Settings> {
+      return toSettings(await settingsRow(pool));
+    },
+
+    async getTeachers(): Promise<Teacher[]> {
+      return (await rows(pool, 'SELECT * FROM teachers ORDER BY sort_order, name')).map(toTeacher);
+    },
+
+    /** What the public may know about each slot: taken/done and "8B – A.". Never names or phones. */
+    async getSlots(): Promise<PublicSlot[]> {
+      const list = await rows<BookingRow>(pool, 'SELECT teacher_id, slot_start, kind, status, child_class, child_name FROM bookings');
+      return list.map((b) => ({
+        teacherId: b.teacher_id,
+        slotStart: fromSqlTime(b.slot_start),
+        status: b.status === 'done' || b.status === 'no_show' ? 'done' : 'taken',
+        label: b.kind === 'booking' ? `${b.child_class} – ${([...(b.child_name ?? '')][0] ?? '').toUpperCase()}.` : null,
+      }));
+    },
+
+    async liveVersions(): Promise<Record<Topic, number>> {
+      const list = await rows<{ topic: Topic; version: number | string }>(pool, 'SELECT topic, version FROM live_versions');
+      return Object.fromEntries(list.map((r) => [r.topic, Number(r.version)])) as Record<Topic, number>;
+    },
+
+    /**
+     * Live dashboard (/now, public, no sign-in): consultations within 3 hours
+     * of now. Only code, teacher, time, status, class and the child's name:
+     * never the parent's name or phone.
+     */
+    async nowBoard() {
+      const list = await rows<BookingRow>(
+        pool,
+        `SELECT id, code, teacher_id, slot_start, kind, status, child_class, child_name FROM bookings
+          WHERE kind = 'booking' AND slot_start BETWEEN ? AND ? ORDER BY slot_start`,
+        [sqlTime(clock() - 3 * 3600_000), sqlTime(clock() + 3 * 3600_000)],
+      );
+      return list.map((b) => ({
+        id: b.id, code: b.code, teacherId: b.teacher_id, slotStart: fromSqlTime(b.slot_start),
+        kind: b.kind, status: b.status, childClass: b.child_class, childName: b.child_name,
+      }));
+    },
+
+    // ----------------------------------------------------------- parents
+    /** Book a slot. Of two simultaneous calls for the same teacher and time, exactly one succeeds. */
+    async book(a: BookArgs) {
+      const s = await settingsRow(pool);
+      if (!s.booking_open) fail('BOOKING_CLOSED');
+      if (parseSlot(a.slotStart) <= clock()) fail('SLOT_PASSED');
+      return insertBooking(a, 'parent', true);
+    },
+
+    /** Times this phone is already booked; no names, only whether it's for this child. */
+    async busySlots(phone: unknown, childName: unknown): Promise<BusySlot[]> {
+      const p = normalizePhone(str(phone));
+      if (!p) return [];
+      const key = childKey(str(childName));
+      const list = await rows<BookingRow>(pool, `SELECT slot_start, teacher_id, child_key FROM bookings WHERE phone = ? AND kind = 'booking'`, [p]);
+      return list.map((b) => ({ slotStart: fromSqlTime(b.slot_start), teacherId: b.teacher_id, sameChild: b.child_key === key }));
+    },
+
+    /** "My schedule": all bookings for this phone, if the child's first name matches one of them (siblings included). */
+    async parentBookings(phone: unknown, childName: unknown): Promise<Booking[]> {
+      const p = phoneOrFail(phone);
+      const first = firstNameKey(str(childName));
+      const list = await bookingsWhere(`phone = ? AND kind = 'booking'`, [p]);
+      if (!first || !list.some((b) => firstNameKey(b.childName ?? '') === first)) return [];
+      return list;
+    },
+
+    /** Cancel one of your own bookings. The slot frees up instantly. */
+    async parentCancel(bookingId: unknown, phone: unknown, childName: unknown) {
+      const p = phoneOrFail(phone);
+      const first = firstNameKey(str(childName));
+      const mine = await rows<BookingRow>(pool, `SELECT * FROM bookings WHERE phone = ? AND kind = 'booking'`, [p]);
+      if (!first || !mine.some((b) => firstNameKey(b.child_name ?? '') === first)) fail('NOT_FOUND');
+      const b = mine.find((x) => x.id === str(bookingId)) ?? fail('NOT_FOUND');
+      if (b.status !== 'booked' || fromSqlTime(b.slot_start) <= clock()) fail('CANNOT_CANCEL');
+      await pool.query('DELETE FROM bookings WHERE id = ?', [b.id]);
+      await bump(pool, 'slots');
+    },
+
+    // ----------------------------------------------------------- teachers
+    /**
+     * Name + the PIN shared by all teachers. Wrong PINs lock out only that
+     * teacher ('teacher:<id>'), never everyone: a global counter would let
+     * anyone lock all teachers out on the day. 10 tries per 10 minutes.
+     */
+    async teacherLogin(teacherId: unknown, pin: unknown) {
+      const id = str(teacherId);
+      const key = `teacher:${id}`;
+      if (!(await one(pool, 'SELECT 1 FROM teachers WHERE id = ?', [id]))) fail('NOT_FOUND');
+      if ((await failures(key, 10)) >= 10) fail('LOCKED');
+      const sec = (await secret('teacher_pin')) ?? fail('PIN_NOT_SET');
+      if (!sameHash(hashSecret(sec.salt, str(pin)), sec.hash)) {
+        await addFailure(key);
+        fail('BAD_PIN');
+      }
+      await pool.query('DELETE FROM login_failures WHERE lock_key = ?', [key]);
+      return newSession('teacher', id, 18);
+    },
+
+    async teacherSchedule(token: unknown) {
+      const s = await requireSession(token, 'teacher');
+      return bookingsWhere('teacher_id = ?', [s.teacher_id]);
+    },
+
+    async teacherSetStatus(token: unknown, bookingId: unknown, status: unknown) {
+      const s = await requireSession(token, 'teacher');
+      if (!STATUSES.includes(status as never)) fail('INVALID_INPUT');
+      const n = await exec(pool, `UPDATE bookings SET status = ? WHERE id = ? AND teacher_id = ? AND kind = 'booking'`, [
+        status, str(bookingId), s.teacher_id,
+      ]);
+      if (!n) fail('NOT_FOUND');
+      await bump(pool, 'slots');
+    },
+
+    /** {bookingId: note} for the signed-in teacher's own consultations. */
+    async teacherNotes(token: unknown) {
+      const s = await requireSession(token, 'teacher');
+      return notesMap(
+        await rows(pool, 'SELECT n.booking_id, n.note FROM teacher_notes n JOIN bookings b ON b.id = n.booking_id WHERE b.teacher_id = ?', [
+          s.teacher_id,
+        ]),
+      );
+    },
+
+    /** Save (or clear, with empty text) the note on one of your own consultations. Never shown to parents. */
+    async teacherSetNote(token: unknown, bookingId: unknown, note: unknown) {
+      const s = await requireSession(token, 'teacher');
+      const id = str(bookingId);
+      const text = str(note).trim();
+      if (!(await one(pool, `SELECT 1 FROM bookings WHERE id = ? AND teacher_id = ? AND kind = 'booking'`, [id, s.teacher_id]))) fail('NOT_FOUND');
+      if (charLen(text) > 2000) fail('INVALID_INPUT');
+      if (!text) await pool.query('DELETE FROM teacher_notes WHERE booking_id = ?', [id]);
+      else
+        await pool.query(
+          'INSERT INTO teacher_notes (booking_id, note, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE note = VALUES(note), updated_at = VALUES(updated_at)',
+          [id, text, sqlTime(clock())],
+        );
+    },
+
+    async logout(token: unknown) {
+      await pool.query('DELETE FROM sessions WHERE token = ?', [str(token)]);
+    },
+
+    // ----------------------------------------------------------- admin
+    async adminLogin(password: unknown) {
+      if ((await failures('admin', 15)) >= 30) fail('LOCKED');
+      const sec = (await secret('admin_password')) ?? fail('ADMIN_NOT_SET');
+      if (!sameHash(hashSecret(sec.salt, str(password)), sec.hash)) {
+        await addFailure('admin');
+        fail('BAD_PASSWORD');
+      }
+      return newSession('admin', null, 12);
+    },
+
+    async adminBookings(token: unknown) {
+      await requireSession(token, 'admin');
+      return bookingsWhere('1 = 1', [], 'slot_start, teacher_id');
+    },
+
+    /** {bookingId: note} for every consultation. */
+    async adminNotes(token: unknown) {
+      await requireSession(token, 'admin');
+      return notesMap(await rows(pool, 'SELECT n.booking_id, n.note FROM teacher_notes n JOIN bookings b ON b.id = n.booking_id'));
+    },
+
+    /** Walk-ins: works even when booking is closed or the slot has started. Phone optional. */
+    async adminBook(token: unknown, a: BookArgs) {
+      await requireSession(token, 'admin');
+      return insertBooking(a, 'admin', false);
+    },
+
+    async adminMove(token: unknown, bookingId: unknown, teacherId: unknown, slotStart: unknown) {
+      await requireSession(token, 'admin');
+      const id = str(bookingId);
+      const tId = str(teacherId);
+      const slotMs = parseSlot(slotStart);
+      const before = (await one<BookingRow>(pool, 'SELECT * FROM bookings WHERE id = ?', [id])) ?? fail('NOT_FOUND');
+      const lock = before.kind === 'booking' && before.phone ? parentLockName(database, before.phone) : undefined;
+      await tx(
+        pool,
+        async (c) => {
+          const s = await settingsRow(c, 'LOCK IN SHARE MODE');
+          const b = (await one<BookingRow>(c, 'SELECT * FROM bookings WHERE id = ? FOR UPDATE', [id])) ?? fail('NOT_FOUND');
+          const t = (await one<TeacherRow>(c, 'SELECT * FROM teachers WHERE id = ? LOCK IN SHARE MODE', [tId])) ?? fail('NOT_FOUND');
+          if (!teacherSlotOk(s, t, slotMs)) fail('INVALID_SLOT');
+          if (b.kind === 'booking' && !classFitsLevel(b.child_class, t.level)) fail('INVALID_INPUT');
+          if (b.kind === 'booking' && b.phone && (await parentOverlaps(c, s, b.phone, slotMs, teacherMinutes(s, t), b.id))) fail('PARENT_BUSY');
+          try {
+            await c.query('UPDATE bookings SET teacher_id = ?, slot_start = ? WHERE id = ?', [tId, sqlTime(slotMs), id]);
+          } catch (e) {
+            mapDuplicate(e);
+          }
+        },
+        lock,
+      );
+      await bump(pool, 'slots');
+    },
+
+    /** Cancels a booking or removes a block. */
+    async adminCancel(token: unknown, bookingId: unknown) {
+      await requireSession(token, 'admin');
+      await pool.query('DELETE FROM bookings WHERE id = ?', [str(bookingId)]);
+      await bump(pool, 'slots');
+    },
+
+    async adminSetStatus(token: unknown, bookingId: unknown, status: unknown) {
+      await requireSession(token, 'admin');
+      if (!STATUSES.includes(status as never)) fail('INVALID_INPUT');
+      await pool.query(`UPDATE bookings SET status = ? WHERE id = ? AND kind = 'booking'`, [status, str(bookingId)]);
+      await bump(pool, 'slots');
+    },
+
+    /** Block a slot, e.g. a teacher's break. Shows as "Taken" to parents. */
+    async adminBlock(token: unknown, teacherId: unknown, slotStart: unknown, note: unknown) {
+      await requireSession(token, 'admin');
+      const tId = str(teacherId);
+      const slotMs = parseSlot(slotStart);
+      await tx(pool, async (c) => {
+        const s = await settingsRow(c, 'LOCK IN SHARE MODE');
+        const t = await one<TeacherRow>(c, 'SELECT * FROM teachers WHERE id = ? LOCK IN SHARE MODE', [tId]);
+        if (!t || !teacherSlotOk(s, t, slotMs)) fail('INVALID_SLOT');
+        try {
+          await insertWithCode(
+            c,
+            `INSERT INTO bookings (id, code, teacher_id, slot_start, kind, note, created_by, created_at) VALUES (?, ?, ?, ?, 'blocked', ?, 'admin', ?)`,
+            (code) => [randomUUID(), code, tId, sqlTime(slotMs), trimOrNull(note), sqlTime(clock())],
+          );
+        } catch (e) {
+          if (duplicateKey(e)) fail('SLOT_TAKEN');
+          throw e;
+        }
+      });
+      await bump(pool, 'slots');
+    },
+
+    /** Create (no id) or update a teacher. Returns the teacher id. */
+    async adminSaveTeacher(token: unknown, input: Partial<Teacher> & { name: string }) {
+      await requireSession(token, 'admin');
+      const t = (input ?? {}) as Record<string, unknown>;
+      const level = str(t.level) || 'smp_sma';
+      const name = str(t.name).trim();
+      const subject = trimOrNull(t.subject);
+      const role = trimOrNull(t.role);
+      const room = trimOrNull(t.room);
+      const homeroom = str(t.homeroomClass).trim().toUpperCase() || null;
+      const rawGrades = Array.isArray(t.grades) ? t.grades : [];
+      const grades = rawGrades.map(Number);
+      const optInt = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
+      const slotCount = optInt(t.slotCount);
+      const slotMinutes = optInt(t.slotMinutes);
+      const dayStart = str(t.dayStart) || null;
+      const sortOrder = optInt(t.sortOrder);
+      const bool = (v: unknown, dflt: boolean) => (v === null || v === undefined ? dflt : v === true || v === 'true');
+
+      const bad =
+        charLen(name) < 2 || charLen(name) > 120 ||
+        (level !== 'sd' && level !== 'smp_sma') ||
+        [subject, role, room].some((v) => v !== null && charLen(v) > 200) ||
+        grades.some((g) => !Number.isInteger(g) || (level === 'sd' ? g < 1 || g > 6 : g < 7 || g > 12)) ||
+        (homeroom !== null && !CLASS_RE.test(homeroom)) ||
+        (level === 'sd' ? !/^[1-6]$/.test(homeroom ?? '') : homeroom !== null && /^[1-6]$/.test(homeroom)) ||
+        (slotCount !== null && (!Number.isInteger(slotCount) || slotCount < 1 || slotCount > 96)) ||
+        (slotMinutes !== null && (!Number.isInteger(slotMinutes) || slotMinutes < 5 || slotMinutes > 60)) ||
+        (dayStart !== null && !TIME_RE.test(dayStart)) ||
+        (sortOrder !== null && !Number.isInteger(sortOrder));
+      if (bad) fail('INVALID_INPUT');
+
+      const values = {
+        name, level, subject, grades: grades.join(','), role, homeroom_class: homeroom,
+        is_leadership: bool(t.isLeadership, false) ? 1 : 0, room, available: bool(t.available, true) ? 1 : 0,
+        slot_count: slotCount, day_start: dayStart, slot_minutes: slotMinutes,
+      };
+      const id = str(t.id) || null;
+      const out = await tx(pool, async (c) => {
+        if (!id) {
+          const newId = randomUUID();
+          const order = sortOrder ?? Number((await one<{ n: number }>(c, 'SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM teachers'))!.n);
+          await c.query('INSERT INTO teachers SET ?', [{ ...values, id: newId, sort_order: order, created_at: sqlTime(clock()) }]);
+          return newId;
+        }
+        const s = await settingsRow(c, 'LOCK IN SHARE MODE');
+        const found = await one(c, 'SELECT id FROM teachers WHERE id = ? FOR UPDATE', [id]);
+        if (!found) fail('NOT_FOUND');
+        await c.query('UPDATE teachers SET ? WHERE id = ?', [sortOrder === null ? values : { ...values, sort_order: sortOrder }, id]);
+        // Changing the level or grid must not strand existing bookings off the
+        // new grid, or with a child of the other level.
+        const grid = { level, slot_count: slotCount, day_start: dayStart, slot_minutes: slotMinutes };
+        const mine = await rows<BookingRow>(c, 'SELECT slot_start, kind, child_class FROM bookings WHERE teacher_id = ?', [id]);
+        if (mine.some((b) => !teacherSlotOk(s, grid, fromSqlTime(b.slot_start)) || (b.kind === 'booking' && !classFitsLevel(b.child_class, level))))
+          fail('SCHEDULE_CONFLICT'); // rolls back the update
+        return id;
+      });
+      await bump(pool, 'teachers');
+      return out;
+    },
+
+    /** Set the room for every teacher of one subject at once. Returns how many changed. */
+    async adminSetRoomForSubject(token: unknown, subject: unknown, room: unknown) {
+      await requireSession(token, 'admin');
+      const r = trimOrNull(room);
+      if (r !== null && charLen(r) > 200) fail('INVALID_INPUT');
+      const n = await exec(pool, `UPDATE teachers SET room = ? WHERE COALESCE(subject, '') = ?`, [r, str(subject)]);
+      await bump(pool, 'teachers');
+      return n;
+    },
+
+    /** Deletes the teacher AND their bookings. */
+    async adminDeleteTeacher(token: unknown, teacherId: unknown) {
+      await requireSession(token, 'admin');
+      await pool.query('DELETE FROM teachers WHERE id = ?', [str(teacherId)]);
+      await bump(pool, 'teachers', 'slots');
+    },
+
+    /**
+     * Save event settings. If the date changes, bookings move with it.
+     * Refuses (SCHEDULE_CONFLICT, nothing saved) if bookings wouldn't fit.
+     */
+    async adminSaveSettings(token: unknown, n: Settings) {
+      await requireSession(token, 'admin');
+      const x = (n ?? {}) as Record<string, unknown>;
+      const times = [x.dayStart, x.dayEnd, x.sdDayStart, x.sdDayEnd].map(str);
+      const okDate = DATE_RE.test(str(x.eventDate)) && !Number.isNaN(Date.parse(str(x.eventDate) + 'T00:00:00Z'));
+      const len = (v: unknown) => Number.isInteger(v) && (v as number) >= 5 && (v as number) <= 60;
+      if (
+        !okDate || !times.every((t) => TIME_RE.test(t)) ||
+        minutes(times[0]) >= minutes(times[1]) || minutes(times[2]) >= minutes(times[3]) ||
+        !len(x.slotMinutes) || !len(x.sdSlotMinutes)
+      ) fail('INVALID_INPUT');
+      await tx(pool, async (c) => {
+        const old = await settingsRow(c, 'FOR UPDATE');
+        const days = Math.round((Date.parse(str(x.eventDate)) - Date.parse(old.event_date)) / 86_400_000);
+        if (days) await c.query('UPDATE bookings SET slot_start = slot_start + INTERVAL ? DAY ORDER BY slot_start ' + (days > 0 ? 'DESC' : 'ASC'), [days]);
+        await c.query(
+          `UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?,
+             sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, updated_at = ? WHERE id = 1`,
+          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, times[2], times[3], x.sdSlotMinutes, sqlTime(clock())],
+        );
+        const s = await settingsRow(c);
+        const all = await rows<BookingRow & Grid>(
+          c,
+          'SELECT b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes FROM bookings b JOIN teachers t ON t.id = b.teacher_id',
+        );
+        if (all.some((b) => !teacherSlotOk(s, b, fromSqlTime(b.slot_start)))) fail('SCHEDULE_CONFLICT'); // rolls back everything
+      });
+      await bump(pool, 'settings', 'slots');
+    },
+
+    /**
+     * Needs the admin password again, even while signed in.
+     *   sign_out_teachers  ends every teacher session
+     *   sign_out_all       ends every session except this one
+     *   clear_bookings     deletes ALL bookings and blocks (teachers and settings kept)
+     */
+    async adminMaintenance(token: unknown, password: unknown, action: unknown) {
+      const s = await requireSession(token, 'admin');
+      await recheckAdminPassword(password);
+      if (action === 'sign_out_teachers') return exec(pool, `DELETE FROM sessions WHERE role = 'teacher'`);
+      if (action === 'sign_out_all') return exec(pool, 'DELETE FROM sessions WHERE token <> ?', [s.token]);
+      if (action === 'clear_bookings') {
+        const count = await exec(pool, 'DELETE FROM bookings');
+        await bump(pool, 'slots');
+        return count;
+      }
+      return fail('INVALID_INPUT');
+    },
+
+    /** Change the shared teacher PIN. Needs the admin password again; signs every teacher out. */
+    async adminSetTeacherPin(token: unknown, password: unknown, pin: unknown) {
+      await requireSession(token, 'admin');
+      await recheckAdminPassword(password);
+      await storeTeacherPin(pin);
+    },
+
+    // ----------------------------------------------------------- server-side only (setup CLI)
+    setTeacherPin: storeTeacherPin,
+
+    async setAdminPassword(password: string) {
+      if (charLen(password ?? '') < 8) throw new Error('Admin password must be at least 8 characters');
+      const salt = randomToken();
+      await pool.query(
+        'INSERT INTO secrets (name, salt, hash) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE salt = VALUES(salt), hash = VALUES(hash)',
+        ['admin_password', salt, hashSecret(salt, password)],
+      );
+      await pool.query(`DELETE FROM sessions WHERE role = 'admin'`);
+    },
+
+    async hasSecret(name: 'teacher_pin' | 'admin_password') {
+      return Boolean(await secret(name));
+    },
+  };
+}
+
+export type Backend = ReturnType<typeof createBackend>;

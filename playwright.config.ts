@@ -1,5 +1,5 @@
 /**
- * End-to-end tests run in the offline demo mode (no Supabase needed), using
+ * End-to-end tests run in the offline demo mode (no server needed), using
  * the Microsoft Edge / Chrome already installed on the machine.
  *   npm run test:e2e
  */
@@ -22,7 +22,7 @@ export default defineConfig({
     command: 'npx vite --port 5174 --strictPort',
     url: 'http://localhost:5174',
     reuseExistingServer: false,
-    // Empty Supabase settings → the app runs in demo mode.
-    env: { VITE_SUPABASE_URL: '', VITE_SUPABASE_ANON_KEY: '' },
+    // No API URL → the app runs in demo mode.
+    env: { VITE_API_URL: '' },
   },
 });

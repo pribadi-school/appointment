@@ -1,6 +1,6 @@
 /**
  * Starting list of teachers. Used ONCE to fill an empty database
- * (supabase/seed.sql is generated from this file with `npm run seed:generate`)
+ * (`npm run db:setup` adds this list to an empty database)
  * and by the offline demo mode.
  *
  * After the first setup, school staff should edit teachers from the

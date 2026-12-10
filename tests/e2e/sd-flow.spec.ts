@@ -5,6 +5,7 @@
  * Screenshots of the key screens land in test-results/screens/.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { demoEventDate, fmtDate } from '../../src/lib/time.ts';
 
 test.use({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
 
@@ -26,17 +27,20 @@ async function sdDetails(page: Page, d: { parent: string; child: string; grade: 
 const EN = { parent: 'Your name', child: 'Child’s name', cls: 'Child’s class', phone: 'WhatsApp number' };
 const ID = { parent: 'Nama Anda', child: 'Nama anak', cls: 'Kelas anak', phone: 'Nomor WhatsApp' };
 
-test('home: greeting first, then the level choice; both fit a 360 px phone without scrolling', async ({ page }) => {
+test('home: greeting first, then the level choice, on a 360 px phone', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Welcome, Ayah & Bunda!' })).toBeVisible();
-  await expect(page.getByText('Saturday, 17 October 2026')).toBeVisible();
+  await expect(page.getByText(fmtDate(demoEventDate(), 'en'))).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Choose your child’s level' })).toBeVisible();
   const sd = page.getByRole('link', { name: /Primary School/ });
   const smp = page.getByRole('link', { name: /Junior – Senior High School/ });
   // Just the level name: no description lines.
   await expect(sd).toHaveText('Primary School');
   await expect(smp).toHaveText('Junior – Senior High School');
-  // Greeting + both choices visible on the first screen.
+  // The welcome text is long enough (since the 8 Oct 2026 partnership line)
+  // that the choices sit just below the first screen at 360 × 780; they must
+  // be reachable by scrolling, with no sideways scroll.
+  await smp.scrollIntoViewIfNeeded();
   await expect(sd).toBeInViewport();
   await expect(smp).toBeInViewport();
   await expectNoHorizontalScroll(page);

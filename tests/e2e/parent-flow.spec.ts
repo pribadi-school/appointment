@@ -3,6 +3,7 @@
  * plus the "two parents tap the same slot" experience and a 768 px check.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { demoEventDate, fmtDate } from '../../src/lib/time.ts';
 
 const PHONE = { viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true };
 
@@ -144,7 +145,7 @@ test.describe('360 px phone', () => {
     await page.getByRole('button', { name: 'Lanjut · 08.30' }).click();
 
     await expect(page.getByRole('heading', { name: 'Konfirmasi' })).toBeVisible();
-    await expect(page.getByText('Sabtu, 17 Oktober 2026')).toBeVisible();
+    await expect(page.getByText(fmtDate(demoEventDate(), 'id'))).toBeVisible();
     await page.getByRole('button', { name: 'Pesan sekarang' }).click();
 
     await expect(page.getByRole('heading', { name: 'Berhasil dipesan!' })).toBeVisible();

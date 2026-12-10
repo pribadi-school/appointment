@@ -107,6 +107,18 @@ export function fmtDate(date: string, lang: Lang, opts: Intl.DateTimeFormatOptio
 export const jakartaDate = (ms: number) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
 
+/**
+ * Demo mode's default event day: the first Saturday at least 14 days after
+ * `now` (Jakarta calendar), so a fresh demo always has bookable future slots
+ * whatever today is. The e2e tests use it too, to know which date to expect.
+ */
+export function demoEventDate(now = Date.now()) {
+  const d = new Date(`${jakartaDate(now)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 14);
+  d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
 /** Hour bucket label for grouping slot chips, e.g. "08.00" */
 export const hourOf = (ms: number) => `${fmtTime(ms).slice(0, 2)}.00`;
 

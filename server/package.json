@@ -1,0 +1,9 @@
+{
+  "name": "ptc-api",
+  "private": true,
+  "description": "Parent–teacher consultation API (built; do not edit)",
+  "main": "app.cjs",
+  "engines": {
+    "node": ">=18"
+  }
+}

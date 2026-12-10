@@ -4,10 +4,30 @@
 set -e
 cd "$(dirname "$0")"
 DEST="$HOME/public_html/report"
-mkdir -p "$DEST"
+API="$HOME/ptc-api"
+BEGIN="# DO NOT REMOVE. CLOUDLINUX PASSENGER CONFIGURATION BEGIN"
+END="# DO NOT REMOVE. CLOUDLINUX PASSENGER CONFIGURATION END"
+mkdir -p "$DEST" "$API/tmp"
+
+PASSENGER=""
+if [ -f "$DEST/.htaccess" ]; then
+  PASSENGER=$(sed -n "/$BEGIN/,/$END/p" "$DEST/.htaccess")
+fi
+
 rm -rf "$DEST/assets"
 for f in * .htaccess; do
-  [ "$f" = deploy.sh ] && continue
+  case "$f" in deploy.sh|server) continue ;; esac
   cp -R "$f" "$DEST/"
 done
-echo "Deployed $(git log -1 --format=%s) to $DEST"
+if [ -n "$PASSENGER" ]; then
+  { printf '%s
+
+' "$PASSENGER"; cat "$DEST/.htaccess"; } > "$DEST/.htaccess.new"
+  mv "$DEST/.htaccess.new" "$DEST/.htaccess"
+fi
+
+cp server/app.cjs server/package.json "$API/"
+touch "$API/tmp/restart.txt"
+echo "Deployed $(git log -1 --format=%s)"
+echo "  site → $DEST"
+echo "  API  → $API (restarting)"

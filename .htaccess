@@ -8,6 +8,8 @@
 	RewriteEngine On
 	RewriteBase /
 	RewriteRule ^index\.html$ - [L]
+	# /api is the Node.js app (cPanel → Setup Node.js App), never index.html.
+	RewriteRule ^api(/|$) - [L]
 	RewriteCond %{REQUEST_FILENAME} !-f
 	RewriteCond %{REQUEST_FILENAME} !-d
 	RewriteRule . /index.html [L]

@@ -118,6 +118,7 @@ export const ERROR_CODES = [
   'HOMEROOM_FIRST',
   'CANCEL_OTHERS_FIRST',
   'ONE_DAY',
+  'HOMEROOM_OTHER_CLASS',
   'NETWORK',
   'UNKNOWN',
 ] as const;

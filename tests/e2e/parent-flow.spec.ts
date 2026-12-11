@@ -58,6 +58,8 @@ test.describe('360 px phone', () => {
     await expect(groups.first()).toHaveText(/Homeroom teacher · 8B/i);
     await expect(groups.last()).toHaveText(/Counselors & Leadership/i);
     await expect(page.locator('section').first().getByRole('button', { name: /Yusri Ramadhan/ })).toBeVisible();
+    // Other classes' homeroom teachers (9A: Nairah Umpa Camid) only hold their own class's SLC: not listed.
+    await expect(page.getByRole('button', { name: /Nairah Umpa Camid/ })).toHaveCount(0);
     // Grade 8 parent must not see a grade-12-only teacher.
     await expect(page.getByRole('button', { name: /Zalika Putri Intan Palupi/ })).toHaveCount(0);
     // Hidden (unavailable) teachers never appear.

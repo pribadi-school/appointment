@@ -11,7 +11,7 @@
  */
 import { parseSeed } from '../../data/seedTeachers';
 import { childKey, firstNameKey, normalizePhone } from '../phone';
-import { homeroomIds, needsHomeroomFirst, parentClash } from '../rules';
+import { homeroomIds, homeroomOfOtherClass, needsHomeroomFirst, parentClash } from '../rules';
 import { demoEventDate, jakartaDate, jakartaTime, slotStarts, teacherMinutes, teacherSchedule } from '../time';
 import { AppError, classesFor, levelOfClass, type Booking, type Settings, type Teacher } from '../types';
 import { KEYS, load, save } from '../storage';
@@ -146,6 +146,8 @@ function insertBooking(db: Db, i: BookInput, by: 'parent' | 'admin'): Booking {
   if (!isValidSlot(db, i.slotStart, teacher)) throw new AppError('INVALID_SLOT');
   if (phone) checkParentClash(db, phone, i.slotStart, teacher, by === 'parent');
   if (by === 'parent' && phone && teacher.level === 'smp_sma') {
+    // Homeroom teachers only see their own class's parents (Student Led Conference).
+    if (homeroomOfOtherClass(teacher, i.childClass)) throw new AppError('HOMEROOM_OTHER_CLASS');
     const booked = db.bookings.filter((b) => b.kind === 'booking' && b.phone === phone && childKey(b.childName ?? '') === childKey(childName)).map((b) => b.teacherId);
     if (needsHomeroomFirst(db.teachers, i.childClass, teacher.id, booked)) throw new AppError('HOMEROOM_FIRST');
     // One day per child: all SMP–SMA consultations on the day of the first (the Student Led Conference).

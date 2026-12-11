@@ -37,8 +37,11 @@ level:
   - **Student Led Conference timetable** (Event settings, SMP–SMA box):
     every SMP–SMA homeroom teacher has its own start and slot length,
     08.00 and 15 minutes by default, until the level's end time. Other
-    teachers keep the SMP–SMA times (10 minutes). A homeroom teacher has
-    one timetable, so a subject booking with them is 15 minutes too.
+    teachers keep the SMP–SMA times (10 minutes).
+  - **Homeroom teachers only hold their own class's SLC.** Parents of
+    other classes don't see them in the list and can't book them
+    (`HOMEROOM_OTHER_CLASS`); subject teachers take every other
+    appointment. The admin can still place anyone as a walk-in.
   - **Student Led Conference first**: a parent must book the child's
     homeroom teacher before any other SMP–SMA teacher (those are optional).
     Other teachers show a lock until then. While the child has other

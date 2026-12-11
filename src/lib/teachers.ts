@@ -1,6 +1,7 @@
 /** Which teachers a parent sees, and in which groups. */
 import type { T } from './i18n';
 import { gradeOf, type Teacher } from './types';
+import { homeroomOfOtherClass } from './rules';
 
 export type TeacherGroup = { key: string; title: string; teachers: Teacher[] };
 
@@ -15,12 +16,13 @@ const matches = (t: Teacher, q: string) =>
  * 2. Teachers who teach the child's grade (or have no grade data), grouped by subject.
  * 3. "Counselors & Leadership" (counselors, principals, coordinators) for everyone.
  * A teacher can appear in both a subject group and the leadership group.
- * Unavailable teachers are hidden.
+ * Unavailable teachers are hidden, and so are other classes' homeroom teachers
+ * (they only hold the Student Led Conference for their own class).
  */
 export function groupTeachers(teachers: Teacher[], childClass: string, query: string, t: T): TeacherGroup[] {
   const grade = gradeOf(childClass);
   // SD classes have their own flow and are never listed here.
-  const list = teachers.filter((x) => x.level === 'smp_sma' && x.available && matches(x, query));
+  const list = teachers.filter((x) => x.level === 'smp_sma' && x.available && !homeroomOfOtherClass(x, childClass) && matches(x, query));
   const groups: TeacherGroup[] = [];
 
   const homeroom = list.filter((x) => x.homeroomClass === childClass);

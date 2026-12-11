@@ -11,10 +11,12 @@ import type { Settings, Teacher } from '../../src/lib/types.ts';
 import { slotMinuteList } from '../../src/lib/time.ts';
 
 let db: Harness;
+/** SMP–SMA subject teachers (not homeroom teachers: those only see their own class). */
 let teacherA: string;
 let teacherB: string;
-/** An SMP–SMA teacher who is not a homeroom teacher. */
 let teacherC: string;
+/** 10A's homeroom teacher (Student Led Conference). */
+let homeroom10A: string;
 let eventDate: string;
 
 const q = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await db.pool.query(sql, params))[0] as T[];
@@ -42,9 +44,9 @@ const sdTeacher = async (grade: number) => (await db.api.getTeachers()).find((t)
 
 beforeAll(async () => {
   db = await startDatabase();
-  const t = await q<{ id: string }>(`SELECT id FROM teachers WHERE available = 1 AND level = 'smp_sma' ORDER BY sort_order LIMIT 2`);
-  [teacherA, teacherB] = t.map((r) => r.id);
-  teacherC = (await q<{ id: string }>(`SELECT id FROM teachers WHERE available = 1 AND level = 'smp_sma' AND homeroom_class IS NULL ORDER BY sort_order LIMIT 1`))[0].id;
+  const t = await q<{ id: string }>(`SELECT id FROM teachers WHERE available = 1 AND level = 'smp_sma' AND homeroom_class IS NULL ORDER BY sort_order LIMIT 3`);
+  [teacherA, teacherB, teacherC] = t.map((r) => r.id);
+  homeroom10A = (await q<{ id: string }>(`SELECT id FROM teachers WHERE level = 'smp_sma' AND homeroom_class = '10A'`))[0].id;
 }, 180_000);
 
 afterAll(async () => {
@@ -459,10 +461,10 @@ describe('SMP–SMA: two days, walking time, homeroom first', () => {
   });
 
   it('homeroom (Student Led Conference) first, per child; its cancel waits for the others', async () => {
-    // 10A's homeroom teacher is teacherA; teacherB is another SMP–SMA teacher.
-    expect((await teacherById(teacherA)).homeroomClass).toBe('10A');
+    // teacherB is a subject teacher.
+    expect((await teacherById(homeroom10A)).homeroomClass).toBe('10A');
     expect(await outcome(book(teacherB, at('09:00'), '081288800041', 'Raka', '10A'))).toBe('HOMEROOM_FIRST');
-    const slc = await book(teacherA, at('10:00'), '081288800041', 'Raka', '10A');
+    const slc = await book(homeroom10A, at('10:00'), '081288800041', 'Raka', '10A');
     expect(await outcome(book(teacherB, at('09:00'), '081288800041', 'Raka', '10A'))).toBe('OK'); // earlier time is fine
     // A sibling in 10A needs their own SLC first.
     expect(await outcome(book(teacherB, at('11:00'), '081288800041', 'Salma', '10A'))).toBe('HOMEROOM_FIRST');
@@ -476,9 +478,17 @@ describe('SMP–SMA: two days, walking time, homeroom first', () => {
     expect(await outcome(db.api.parentCancel(slc.id, '081288800041', 'Raka'))).toBe('OK');
   });
 
+  it('homeroom teachers only meet their own class; the admin may still place anyone', async () => {
+    expect(await outcome(book(homeroom10A, at('09:00'), '081288800061', 'Dodi', '9C'))).toBe('HOMEROOM_OTHER_CLASS');
+    expect(await outcome(book(homeroom10A, at('09:00'), '081288800062', 'Raka', '10B'))).toBe('HOMEROOM_OTHER_CLASS');
+    expect(await outcome(book(homeroom10A, at('09:00'), '081288800063', 'Raka', '10A'))).toBe('OK');
+    const token = await adminToken();
+    expect(await outcome(db.api.adminBook(token, { teacherId: homeroom10A, slotStart: at('09:30'), parentName: 'Ibu', childName: 'Dodi', childClass: '9C', phone: '081288800061', lang: 'en' }))).toBe('OK');
+  });
+
   it('a class whose homeroom teacher is unavailable books in any order', async () => {
     const token = await adminToken();
-    const a = await teacherById(teacherA);
+    const a = await teacherById(homeroom10A);
     await db.api.adminSaveTeacher(token, { ...a, available: false });
     try {
       expect(await outcome(book(teacherB, at('09:00'), '081288800051', 'Raka', '10A'))).toBe('OK');
@@ -496,8 +506,8 @@ describe('SMP–SMA: Student Led Conference timetable, one day per child', () =>
     const token = await adminToken();
     await db.api.adminSaveSettings(token, { ...(await db.api.getSettings()), slcStart: '08:00', slcMinutes: 15 });
     expect(await db.api.getSettings()).toMatchObject({ slcStart: '08:00', slcMinutes: 15 });
-    expect(await outcome(book(teacherA, at('08:15'), '081299900001', 'Raka', '10A'))).toBe('OK');
-    expect(await outcome(book(teacherA, at('08:40'), '081299900002', 'Salma', '10A'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(homeroom10A, at('08:15'), '081299900001', 'Raka', '10A'))).toBe('OK');
+    expect(await outcome(book(homeroom10A, at('08:40'), '081299900002', 'Salma', '10A'))).toBe('INVALID_SLOT');
     expect(await outcome(book(teacherC, at('08:00'), '081299900003'))).toBe('INVALID_SLOT');
     expect(await outcome(book(teacherC, at('08:40'), '081299900003'))).toBe('OK');
     // A 15-minute SLC then a 10-minute slot: one 10-minute slot free between them.
@@ -513,7 +523,7 @@ describe('SMP–SMA: Student Led Conference timetable, one day per child', () =>
     expect(await save(null, 15)).toBe('INVALID_INPUT');
     expect(await save('08:03', 15)).toBe('INVALID_INPUT');
     expect(await save('08:00', 90)).toBe('INVALID_INPUT');
-    await book(teacherA, at('08:40'), '081299900011', 'Raka', '10A'); // on the 10-minute grid
+    await book(homeroom10A, at('08:40'), '081299900011', 'Raka', '10A'); // on the 10-minute grid
     expect(await save('08:00', 15)).toBe('SCHEDULE_CONFLICT');
     expect((await db.api.getSettings()).slcStart).toBeNull();
   });
@@ -521,10 +531,10 @@ describe('SMP–SMA: Student Led Conference timetable, one day per child', () =>
   it('all of a child’s SMP–SMA consultations are on one day; a sibling may come on the other', async () => {
     const token = await adminToken();
     await db.api.adminSaveSettings(token, { ...(await db.api.getSettings()), smpSecondDate: dayBefore() });
-    await book(teacherA, onDay(dayBefore(), '09:00'), '081299900021', 'Raka', '10A'); // SLC on the first day
+    await book(homeroom10A, onDay(dayBefore(), '09:00'), '081299900021', 'Raka', '10A'); // SLC on the first day
     expect(await outcome(book(teacherC, at('10:00'), '081299900021', 'Raka', '10A'))).toBe('ONE_DAY');
     expect(await outcome(book(teacherC, onDay(dayBefore(), '10:00'), '081299900021', 'Raka', '10A'))).toBe('OK');
-    expect(await outcome(book(teacherA, at('09:00'), '081299900021', 'Salma', '10A'))).toBe('OK'); // sibling, other day
+    expect(await outcome(book(homeroom10A, at('09:00'), '081299900021', 'Salma', '10A'))).toBe('OK'); // sibling, other day
     // The admin may place a walk-in on either day.
     expect(await outcome(db.api.adminBook(token, { teacherId: teacherB, slotStart: at('11:00'), parentName: 'Ibu', childName: 'Raka', childClass: '10A', phone: '081299900021', lang: 'en' }))).toBe('OK');
   });

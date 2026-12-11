@@ -16,7 +16,7 @@
  */
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { childKey, firstNameKey, normalizePhone } from '../src/lib/phone.ts';
-import { homeroomIds, parentClash } from '../src/lib/rules.ts';
+import { homeroomIds, homeroomOfOtherClass, parentClash } from '../src/lib/rules.ts';
 import { breakMinutes, slotMinuteList } from '../src/lib/time.ts';
 import type { Booking, BusySlot, PublicSlot, Settings, Teacher } from '../src/lib/types.ts';
 import { duplicateKey, exec, one, parentLockName, rows, tx, type Conn, type Pool, type Row } from './db.ts';
@@ -345,6 +345,8 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       if (!teacherSlotOk(s, t!, slotMs)) fail('INVALID_SLOT');
       if (phone) await checkParentClash(c, s, phone, slotMs, teacherMinutes(s, t!), t!.level, teacherId, null, createdBy === 'parent');
       if (createdBy === 'parent' && phone && t!.level === 'smp_sma') {
+        // Homeroom teachers only see their own class's parents (Student Led Conference).
+        if (homeroomOfOtherClass({ level: 'smp_sma', homeroomClass: t!.homeroom_class }, childClass)) fail('HOMEROOM_OTHER_CLASS');
         const ids = await homeroomOf(c, childClass);
         if (ids.length && !ids.includes(teacherId)) {
           const slc = await one(

@@ -39,6 +39,13 @@ export type RuleTeacher = { id: string; level: Level; homeroomClass: string | nu
  * before any other SMP–SMA teacher; empty = no requirement (SD, or no
  * available homeroom teacher set for the class).
  */
+/**
+ * SMP–SMA homeroom teachers only hold the Student Led Conference for their own
+ * class: a parent of another class can't book them (subject teachers do the rest).
+ */
+export const homeroomOfOtherClass = (t: { level: Level; homeroomClass?: string | null }, childClass: string) =>
+  t.level === 'smp_sma' && !!t.homeroomClass && t.homeroomClass.trim().toUpperCase() !== childClass.trim().toUpperCase();
+
 export function homeroomIds(teachers: RuleTeacher[], childClass: string): string[] {
   const cls = childClass.trim().toUpperCase();
   return teachers.filter((t) => t.level === 'smp_sma' && t.available && (t.homeroomClass ?? '').toUpperCase() === cls).map((t) => t.id);

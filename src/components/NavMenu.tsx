@@ -7,16 +7,16 @@
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { CalendarCheck, ChevronRight, GraduationCap, House, Menu, ShieldCheck, Tv, X } from 'lucide-react';
+import { ChevronRight, Menu, X } from 'lucide-react';
 import { useI18n, type MessageKey } from '../lib/i18n';
-import { IconTile, cx, type Tone } from './ui';
+import { cx } from './ui';
 
-const LINKS: { to: string; label: MessageKey; icon: typeof House; tone: Tone; group: 'parents' | 'staff' }[] = [
-  { to: '/', label: 'nav_book', icon: House, tone: 'blue', group: 'parents' },
-  { to: '/my', label: 'nav_mySchedule', icon: CalendarCheck, tone: 'amber', group: 'parents' },
-  { to: '/now', label: 'nav_now', icon: Tv, tone: 'teal', group: 'parents' },
-  { to: '/teacher', label: 'nav_teacher', icon: GraduationCap, tone: 'violet', group: 'staff' },
-  { to: '/admin', label: 'nav_admin', icon: ShieldCheck, tone: 'coral', group: 'staff' },
+const LINKS: { to: string; label: MessageKey; group: 'parents' | 'staff' }[] = [
+  { to: '/', label: 'nav_book', group: 'parents' },
+  { to: '/my', label: 'nav_mySchedule', group: 'parents' },
+  { to: '/now', label: 'nav_now', group: 'parents' },
+  { to: '/teacher', label: 'nav_teacher', group: 'staff' },
+  { to: '/admin', label: 'nav_admin', group: 'staff' },
 ];
 
 export function NavMenu() {
@@ -96,7 +96,7 @@ export function NavMenu() {
                 {t(group === 'parents' ? 'nav_forParents' : 'nav_forStaff')}
               </p>
               <ul className="space-y-1">
-                {LINKS.filter((l) => l.group === group).map(({ to, label, icon: Icon, tone }) => {
+                {LINKS.filter((l) => l.group === group).map(({ to, label }) => {
                   const current = isCurrent(to);
                   return (
                     <li key={to}>
@@ -104,13 +104,10 @@ export function NavMenu() {
                         to={to}
                         aria-current={current ? 'page' : undefined}
                         className={cx(
-                          'flex min-h-16 items-center gap-3.5 rounded-xl px-3 py-2.5 text-base font-extrabold transition-colors duration-150',
+                          'flex min-h-14 items-center gap-3.5 rounded-xl px-3 py-2.5 text-base font-extrabold transition-colors duration-150',
                           current ? 'bg-action-tint text-action-strong' : 'text-foreground hover:bg-surface-page',
                         )}
                       >
-                        <IconTile tone={tone} className="size-11 rounded-control">
-                          <Icon className="size-5" />
-                        </IconTile>
                         <span className="flex-1">{t(label)}</span>
                         <ChevronRight className={cx('size-5 shrink-0', current ? 'text-action' : 'text-muted-foreground')} aria-hidden />
                       </Link>

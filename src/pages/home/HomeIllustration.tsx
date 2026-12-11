@@ -12,7 +12,7 @@ const c = (token: string) => `var(--color-${token})`;
 const FONT = "'Plus Jakarta Sans', sans-serif";
 const STAR = 'M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z';
 
-export function HomeIllustration() {
+export function HomeIllustration({ className }: { className?: string }) {
   const { t } = useI18n();
   const subjects = [
     { y: 201, label: t('home_illuMath'), bar: 52 },
@@ -28,7 +28,7 @@ export function HomeIllustration() {
   ];
 
   return (
-    <div className="relative h-[327px]">
+    <div className={className ?? 'relative h-[327px]'}>
       <svg
         viewBox="30 60 298 250"
         role="img"

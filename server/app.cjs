@@ -19798,6 +19798,11 @@ function parentClash(start, minutes, level, teacherId, held, walkGap = true) {
 * before any other SMP–SMA teacher; empty = no requirement (SD, or no
 * available homeroom teacher set for the class).
 */
+/**
+* SMP–SMA homeroom teachers only hold the Student Led Conference for their own
+* class: a parent of another class can't book them (subject teachers do the rest).
+*/
+var homeroomOfOtherClass = (t, childClass) => t.level === "smp_sma" && !!t.homeroomClass && t.homeroomClass.trim().toUpperCase() !== childClass.trim().toUpperCase();
 function homeroomIds(teachers, childClass) {
 	const cls = childClass.trim().toUpperCase();
 	return teachers.filter((t) => t.level === "smp_sma" && t.available && (t.homeroomClass ?? "").toUpperCase() === cls).map((t) => t.id);
@@ -20118,6 +20123,10 @@ function createBackend(pool, database, clock = Date.now) {
 			if (!teacherSlotOk(s, t, slotMs)) fail("INVALID_SLOT");
 			if (phone) await checkParentClash(c, s, phone, slotMs, teacherMinutes(s, t), t.level, teacherId, null, createdBy === "parent");
 			if (createdBy === "parent" && phone && t.level === "smp_sma") {
+				if (homeroomOfOtherClass({
+					level: "smp_sma",
+					homeroomClass: t.homeroom_class
+				}, childClass)) fail("HOMEROOM_OTHER_CLASS");
 				const ids = await homeroomOf(c, childClass);
 				if (ids.length && !ids.includes(teacherId)) {
 					if (!await one(c, `SELECT 1 FROM bookings WHERE phone = ? AND kind = 'booking' AND child_key = ? AND teacher_id IN (${ids.map(() => "?").join(",")})`, [

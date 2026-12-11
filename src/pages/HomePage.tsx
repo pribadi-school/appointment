@@ -6,7 +6,7 @@
 import { Link } from 'react-router';
 import { ArrowRight, Backpack, CalendarCheck, GraduationCap, Lock, type School } from 'lucide-react';
 import { Header } from '../components/Header';
-import { Notice, cx } from '../components/ui';
+import { Notice, TONES, cx } from '../components/ui';
 import { useI18n, type MessageKey } from '../lib/i18n';
 import { useLive } from '../lib/live';
 import { levelDates } from '../lib/time';
@@ -55,8 +55,8 @@ export function HomePage() {
             {settings && shortDates(levelDates(settings, 'smp_sma'), lang)}
           </p>
         </div>
-        {/* Fills the blue area (up to 480 px tall), with room around it. */}
-        <div className="mx-auto flex max-h-[480px] min-h-[64px] w-full max-w-3xl shrink grow-[100] basis-0 flex-col px-4 pt-2 pb-2">
+        {/* Fills the blue area (up to 480 px tall); its bottom slides under the white panel. */}
+        <div className="mx-auto -mb-14 flex max-h-[480px] min-h-[64px] w-full max-w-3xl shrink grow-[100] basis-0 flex-col px-2 pt-1">
           <HomeIllustration className="relative min-h-0 flex-1" />
         </div>
 
@@ -65,7 +65,7 @@ export function HomePage() {
           <div className="mx-auto max-w-3xl px-4 pt-5 pb-3">
             <h2 className="mx-1 mb-3 text-[17px] leading-[22px] font-extrabold text-foreground">{t('home_choose')}</h2>
             <ul className="grid grid-cols-2 gap-3">
-              {LEVELS.map(({ level, to, title, sub, featured }) => {
+              {LEVELS.map(({ level, to, title, sub, icon: Icon, featured }) => {
                 // Each level opens for booking on its own; a closed one says so (icon + label).
                 const closed = settings && !bookingOpenFor(settings, level);
                 return (
@@ -79,8 +79,13 @@ export function HomePage() {
                           : 'border border-border bg-surface-page text-foreground hover:border-action',
                       )}
                     >
-                      <span className="flex items-center justify-end">
-                        
+                      <span className="flex items-center justify-between">
+                        <span
+                          aria-hidden
+                          className={cx('inline-flex size-11 items-center justify-center rounded-[14px]', featured ? 'bg-hero-circle text-on-primary' : TONES.amber)}
+                        >
+                          <Icon className="size-[22px]" />
+                        </span>
                         <ArrowRight className={cx('size-5', !featured && 'text-action')} aria-hidden />
                       </span>
                       <span className="flex flex-col">

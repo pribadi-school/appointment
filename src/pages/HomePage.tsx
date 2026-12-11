@@ -45,7 +45,7 @@ export function HomePage() {
       <Header />
       <main className="flex min-h-0 flex-1 flex-col">
         {/* Blue top area: eyebrow, title, one-line subtitle, then the illustration. */}
-        <div className="relative z-[1] mx-auto w-full max-w-3xl shrink-0 px-5 pt-6">
+        <div className="relative z-[1] mx-auto w-full max-w-3xl shrink-0 px-5 pt-5">
           <p className="flex items-center gap-2.5 text-xs font-extrabold tracking-[0.08em] text-highlight uppercase">
             <span aria-hidden className="h-0.5 w-[22px] shrink-0 bg-highlight" />
             {t('home_eyebrow')}
@@ -56,14 +56,14 @@ export function HomePage() {
           </p>
         </div>
         {/* Fills the blue area (up to 480 px tall), with room around it. */}
-        <div className="mx-auto flex max-h-[480px] min-h-[64px] w-full max-w-3xl shrink grow-[100] basis-0 flex-col px-5 pt-4 pb-6">
+        <div className="mx-auto flex max-h-[480px] min-h-[64px] w-full max-w-3xl shrink grow-[100] basis-0 flex-col px-4 pt-2 pb-2">
           <HomeIllustration className="relative min-h-0 flex-1" />
         </div>
 
         {/* White panel with a straight top edge, filling the rest of the screen. */}
         <div className="relative z-[1] shrink-0 grow bg-surface shadow-panel">
-          <div className="mx-auto max-w-3xl px-4 pt-[26px] pb-4">
-            <h2 className="mx-1 mb-3.5 text-[17px] leading-[22px] font-extrabold text-foreground">{t('home_choose')}</h2>
+          <div className="mx-auto max-w-3xl px-4 pt-5 pb-3">
+            <h2 className="mx-1 mb-3 text-[17px] leading-[22px] font-extrabold text-foreground">{t('home_choose')}</h2>
             <ul className="grid grid-cols-2 gap-3">
               {LEVELS.map(({ level, to, title, sub, icon: Icon, featured }) => {
                 // Each level opens for booking on its own; a closed one says so (icon + label).
@@ -73,7 +73,7 @@ export function HomePage() {
                     <Link
                       to={to}
                       className={cx(
-                        'flex h-full flex-col gap-4 rounded-card px-4 py-[18px] transition-colors duration-150',
+                        'flex h-full flex-col gap-3 rounded-card px-4 py-3.5 transition-colors duration-150',
                         featured
                           ? 'bg-action text-on-primary shadow-action hover:bg-action-hover'
                           : 'border border-border bg-surface-page text-foreground hover:border-action',
@@ -115,7 +115,7 @@ export function HomePage() {
 
             <Link
               to="/my"
-              className="mt-3.5 flex min-h-11 items-center justify-center gap-2 text-[15px] font-bold text-action-strong underline underline-offset-4 hover:text-action"
+              className="mt-2 flex min-h-11 items-center justify-center gap-2 text-[15px] font-bold text-action-strong underline underline-offset-4 hover:text-action"
             >
               <CalendarCheck className="size-[18px]" aria-hidden />
               {t('home_booked')}

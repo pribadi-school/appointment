@@ -13,6 +13,7 @@
  */
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router';
+import { PhoneFrame } from './components/PhoneFrame';
 import { ToastProvider } from './components/Toast';
 import { I18nProvider } from './lib/i18n';
 import { LiveProvider } from './lib/live';
@@ -32,6 +33,7 @@ export function App() {
       <ToastProvider>
         <LiveProvider>
           <BrowserRouter>
+            <PhoneFrame />
             <Suspense fallback={null}>
               <Routes>
                 <Route path="/" element={<HomePage />} />

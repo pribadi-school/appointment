@@ -6,16 +6,16 @@
 import { Link } from 'react-router';
 import { ArrowRight, Backpack, CalendarCheck, GraduationCap, Lock, type School } from 'lucide-react';
 import { Header } from '../components/Header';
-import { Notice, TONES, cx } from '../components/ui';
+import { Notice, TONES, cx, type Tone } from '../components/ui';
 import { useI18n, type MessageKey } from '../lib/i18n';
 import { useLive } from '../lib/live';
 import { levelDates } from '../lib/time';
 import { bookingOpenFor, type Lang, type Level } from '../lib/types';
 import { HomeIllustration } from './home/HomeIllustration';
 
-const LEVELS: { level: Level; to: string; title: MessageKey; sub: MessageKey; icon: typeof School; featured: boolean }[] = [
-  { level: 'sd', to: '/sd', title: 'home_sd', sub: 'home_sdSub', icon: Backpack, featured: false },
-  { level: 'smp_sma', to: '/smp-sma', title: 'home_smp', sub: 'home_smpSub', icon: GraduationCap, featured: true },
+const LEVELS: { level: Level; to: string; title: MessageKey; sub: MessageKey; icon: typeof School; tone: Tone }[] = [
+  { level: 'sd', to: '/sd', title: 'home_sd', sub: 'home_sdSub', icon: Backpack, tone: 'amber' },
+  { level: 'smp_sma', to: '/smp-sma', title: 'home_smp', sub: 'home_smpSub', icon: GraduationCap, tone: 'blue' },
 ];
 
 /** The event days, short: "25–26 December" (or "25 & 27 December", "31 December & 1 January"). */
@@ -64,7 +64,7 @@ export function HomePage() {
           <div className="mx-auto max-w-3xl px-4 pt-[26px] pb-4">
             <h2 className="mx-1 mb-3.5 text-[17px] leading-[22px] font-extrabold text-foreground">{t('home_choose')}</h2>
             <ul className="grid grid-cols-2 gap-3">
-              {LEVELS.map(({ level, to, title, sub, icon: Icon, featured }) => {
+              {LEVELS.map(({ level, to, title, sub, icon: Icon, tone }) => {
                 // Each level opens for booking on its own; a closed one says so (icon + label).
                 const closed = settings && !bookingOpenFor(settings, level);
                 return (
@@ -73,25 +73,24 @@ export function HomePage() {
                       to={to}
                       className={cx(
                         'flex h-full flex-col gap-4 rounded-card px-4 py-[18px] transition-colors duration-150',
-                        featured
-                          ? 'bg-action text-on-primary shadow-action hover:bg-action-hover'
-                          : 'border border-border bg-surface-page text-foreground hover:border-action',
+                        // Both levels look the same; light blue on hover.
+                        'border border-border bg-surface-page text-foreground hover:border-action hover:bg-action-tint',
                       )}
                     >
                       <span className="flex items-center justify-between">
                         <span
                           aria-hidden
-                          className={cx('inline-flex size-11 items-center justify-center rounded-[14px]', featured ? 'bg-hero-circle text-on-primary' : TONES.amber)}
+                          className={cx('inline-flex size-11 items-center justify-center rounded-[14px]', TONES[tone])}
                         >
                           <Icon className="size-[22px]" />
                         </span>
-                        <ArrowRight className={cx('size-5', !featured && 'text-action')} aria-hidden />
+                        <ArrowRight className={'size-5 text-action'} aria-hidden />
                       </span>
                       <span className="flex flex-col">
                         <span className="text-base font-extrabold">{t(title)}</span>
-                        <span className={cx('text-xs', featured ? 'text-on-hero-subtle' : 'text-muted-foreground')}>{t(sub)}</span>
+                        <span className={'text-xs text-muted-foreground'}>{t(sub)}</span>
                         {closed && (
-                          <span className={cx('mt-1.5 flex items-center gap-1 text-xs font-bold', featured ? 'text-on-primary' : 'text-destructive')}>
+                          <span className={'mt-1.5 flex items-center gap-1 text-xs font-bold text-destructive'}>
                             <Lock className="size-3.5 shrink-0" aria-hidden />
                             {t('a_bookingClosed')}
                           </span>

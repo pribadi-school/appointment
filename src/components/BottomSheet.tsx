@@ -71,7 +71,7 @@ export function BottomSheet({ open, onClose, title, children, footer, size = 'md
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cx(
-          'relative flex max-h-[88dvh] w-full flex-col bg-surface shadow-e4 outline-none',
+          'phone-sheet relative flex max-h-[88dvh] w-full flex-col bg-surface shadow-e4 outline-none',
           'rounded-t-xl animate-sheet-up sm:rounded-xl sm:animate-step-in',
           size === 'md' ? 'sm:max-w-md' : 'sm:max-w-2xl',
         )}

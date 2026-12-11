@@ -115,7 +115,7 @@ export function StickyBar({ children, backTo, onBack }: { children?: ReactNode; 
     </button>
   ) : null;
   return (
-    <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface pt-3.5">
+    <div className="phone-fixed no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface pt-3.5">
       <div className="mx-auto flex max-w-3xl gap-2.5 px-4 pb-safe">
         {back}
         {children && <div className="min-w-0 flex-1">{children}</div>}

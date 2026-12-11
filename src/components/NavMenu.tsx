@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { ChevronRight, Menu, X } from 'lucide-react';
 import { useI18n, type MessageKey } from '../lib/i18n';
+import { isPhoneMode } from './PhoneFrame';
 import { cx } from './ui';
 
 const LINKS: { to: string; label: MessageKey; group: 'parents' | 'staff' }[] = [
@@ -62,7 +63,7 @@ export function NavMenu() {
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => {
-          const phone = !window.matchMedia('(min-width: 640px)').matches;
+          const phone = isPhoneMode() || !window.matchMedia('(min-width: 640px)').matches;
           const header = root.current?.closest('header');
           setPhoneTop(phone && header ? header.getBoundingClientRect().bottom : null);
           setOpen((o) => !o);
@@ -76,7 +77,7 @@ export function NavMenu() {
       </button>
       {/* Phones: the page behind the menu is dimmed (a tap there closes it). */}
       {open && phoneTop !== null && (
-        <div aria-hidden onPointerDown={() => setOpen(false)} className="fixed inset-x-0 bottom-0 z-40 bg-overlay animate-fade-in" style={{ top: phoneTop }} />
+        <div aria-hidden onPointerDown={() => setOpen(false)} className="phone-fixed fixed inset-x-0 bottom-0 z-40 bg-overlay animate-fade-in" style={{ top: phoneTop }} />
       )}
       {open && (
         <nav
@@ -86,7 +87,7 @@ export function NavMenu() {
           className={cx(
             'z-50 bg-surface px-3 pt-4 pb-5 shadow-menu animate-fade-in',
             phoneTop !== null
-              ? 'fixed inset-x-0 max-h-[calc(100dvh-80px)] overflow-y-auto rounded-b-hero'
+              ? 'phone-fixed fixed inset-x-0 max-h-[calc(100dvh-80px)] overflow-y-auto rounded-b-hero'
               : 'absolute top-full right-0 mt-2 w-80 rounded-card border border-border',
           )}
         >

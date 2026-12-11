@@ -142,6 +142,29 @@
   --color-illu-ink: #4a2e00;
 }
 
+/* Phone mode (src/components/PhoneFrame.tsx): outside admin and the TV
+   screens, desktop shows the phone layout. The breakpoint variants only apply
+   when <html> is not in phone mode, and the app sits in a phone-width column. */
+@custom-variant sm { @media (width >= 40rem) { &:where(:root:not(.phone-mode) *) { @slot; } } }
+@custom-variant md { @media (width >= 48rem) { &:where(:root:not(.phone-mode) *) { @slot; } } }
+@custom-variant lg { @media (width >= 64rem) { &:where(:root:not(.phone-mode) *) { @slot; } } }
+@custom-variant xl { @media (width >= 80rem) { &:where(:root:not(.phone-mode) *) { @slot; } } }
+@custom-variant 2xl { @media (width >= 96rem) { &:where(:root:not(.phone-mode) *) { @slot; } } }
+
+@media screen and (width >= 480px) {
+  html.phone-mode body { background: var(--color-surface-muted); }
+  html.phone-mode #root {
+    max-width: 430px;
+    min-height: 100dvh;
+    margin-inline: auto;
+    background: var(--color-surface-page);
+    box-shadow: var(--shadow-float);
+    overflow-x: clip; /* the Home illustration's circles stay inside */
+  }
+  html.phone-mode .phone-fixed { left: 50%; right: auto; width: 430px; transform: translateX(-50%); }
+  html.phone-mode .phone-sheet { max-width: 430px; }
+}
+
 @keyframes shimmer {
   from { background-position: 200% 0; }
   to { background-position: -200% 0; }

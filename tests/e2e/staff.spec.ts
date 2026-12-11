@@ -13,26 +13,26 @@ test('admin: book a walk-in, block a break, export, edit a teacher, change setti
   await expect(page.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'true');
 
   // Walk-in without a phone number.
-  await page.getByRole('button', { name: /^Yusri Ramadhan 08\.30: Available$/ }).click();
+  await page.getByRole('button', { name: /^Yusri Ramadhan, S\.Hum\. 08\.30: Available$/ }).click();
   const sheet = page.getByRole('dialog');
   await sheet.getByLabel('Parent').fill('Walk-in Parent');
   await sheet.getByLabel('Child’s name').fill('Fajar');
   await sheet.getByLabel('Class').selectOption('8B');
   await sheet.getByRole('button', { name: 'Book now' }).click();
-  await expect(page.getByRole('button', { name: /^Yusri Ramadhan 08\.30: Fajar 8B$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Yusri Ramadhan, S\.Hum\. 08\.30: Fajar 8B$/ })).toBeVisible();
 
   // Block a break.
-  await page.getByRole('button', { name: /^Yusri Ramadhan 10\.00: Available$/ }).click();
+  await page.getByRole('button', { name: /^Yusri Ramadhan, S\.Hum\. 10\.00: Available$/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Block this slot' }).click();
-  await expect(page.getByRole('button', { name: /^Yusri Ramadhan 10\.00: Blocked$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Yusri Ramadhan, S\.Hum\. 10\.00: Blocked$/ })).toBeVisible();
 
   // Move the walk-in to 08.45 (homeroom teachers: 15-minute Student Led Conference slots).
-  await page.getByRole('button', { name: /^Yusri Ramadhan 08\.30: Fajar 8B$/ }).click();
+  await page.getByRole('button', { name: /^Yusri Ramadhan, S\.Hum\. 08\.30: Fajar 8B$/ }).click();
   // SMP–SMA runs on two days; the dashboard shows the first, so the times carry it.
   const firstDay = await page.getByRole('group', { name: 'Day' }).getByRole('button').first().textContent();
   await page.getByRole('dialog').getByLabel('Time').selectOption({ label: `${firstDay} · 08.45` });
   await page.getByRole('dialog').getByRole('button', { name: 'Move booking' }).click();
-  await expect(page.getByRole('button', { name: /^Yusri Ramadhan 08\.45: Fajar 8B$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Yusri Ramadhan, S\.Hum\. 08\.45: Fajar 8B$/ })).toBeVisible();
 
   // Export.
   await page.getByRole('tab', { name: 'Bookings' }).click();
@@ -46,7 +46,7 @@ test('admin: book a walk-in, block a break, export, edit a teacher, change setti
 
   // Edit a teacher's room; mark another unavailable.
   await page.getByRole('tab', { name: 'Teachers' }).click();
-  await page.getByRole('button', { name: 'Edit: Rayhan Baist' }).click();
+  await page.getByRole('button', { name: 'Edit: M. Raehan Baist Rizki, S.Pd.' }).click();
   await page.getByRole('dialog').getByLabel('Room', { exact: true }).fill('Room 204');
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Room 204')).toBeVisible();
@@ -86,7 +86,7 @@ test('teacher: sign in with name + PIN, own schedule with parent details, Done',
   await parent.getByLabel('WhatsApp number').fill('0815 5555 6666');
   await parent.getByRole('group', { name: 'Which day will you come?' }).getByRole('button').first().click();
   await parent.getByRole('button', { name: 'Continue' }).click();
-  await parent.getByRole('button', { name: /Nairah Umpa Camid/ }).first().click();
+  await parent.getByRole('button', { name: /Nairah Umpa Camid, LPT\. M\.Ed\./ }).first().click();
   await parent.getByRole('button', { name: '08.30, Available' }).click();
   await parent.getByRole('button', { name: /^Continue · / }).click();
   await parent.getByRole('button', { name: 'Book now' }).click();
@@ -94,7 +94,7 @@ test('teacher: sign in with name + PIN, own schedule with parent details, Done',
 
   await page.goto('/teacher?now=08:33');
   await page.getByRole('button', { name: /Your name/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /Nairah Umpa Camid/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Nairah Umpa Camid, LPT\. M\.Ed\./ }).click();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeDisabled();
   await page.getByLabel('Teacher PIN').fill('9999');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -121,7 +121,7 @@ test('teacher: sign in with name + PIN, own schedule with parent details, Done',
   await page.goto('/admin');
   await page.getByLabel('Password').fill('demo');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: /^Nairah Umpa Camid 08\.30: Galih 9A$/ }).click();
+  await page.getByRole('button', { name: /^Nairah Umpa Camid, LPT\. M\.Ed\. 08\.30: Galih 9A$/ }).click();
   await expect(page.getByRole('dialog').getByText('Teacher’s note')).toBeVisible();
   await expect(page.getByRole('dialog').getByText('Strong in maths. Follow up in November.')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -153,7 +153,7 @@ test('admin: times per grade, e.g. Grade 1 in 10-minute slots; parents see them'
   await page.getByLabel('Child’s name').fill('Kecil');
   await page.getByRole('button', { name: /Child’s class/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Grade 1', exact: true }).click();
-  await expect(page.getByText('10 min', { exact: true })).toBeVisible(); // slot length tile
+  await expect(page.getByText(/10-minute/)).toBeVisible(); // slot length in the intro
   await page.getByLabel('WhatsApp number').fill('0812 9000 0001');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('button', { name: '08.10, Available' })).toBeVisible();
@@ -170,7 +170,7 @@ test('live dashboard: public, no sign-in; shows the consultation in progress wit
   await parent.getByLabel('WhatsApp number').fill('0816 1234 5678');
   await parent.getByRole('group', { name: 'Which day will you come?' }).getByRole('button').first().click();
   await parent.getByRole('button', { name: 'Continue' }).click();
-  await parent.getByRole('button', { name: /Yusri Ramadhan/ }).first().click();
+  await parent.getByRole('button', { name: /Yusri Ramadhan, S\.Hum\./ }).first().click();
   await parent.getByRole('button', { name: '08.30, Available' }).click();
   await parent.getByRole('button', { name: /^Continue · .+ · 08\.30$/ }).click();
   await parent.getByRole('button', { name: 'Book now' }).click();
@@ -183,7 +183,7 @@ test('live dashboard: public, no sign-in; shows the consultation in progress wit
   await expect(page).toHaveURL(/\/now\/smp-sma$/);
   await page.goto('/now/smp-sma?now=08:33');
 
-  const card = page.getByRole('listitem').filter({ hasText: 'Yusri Ramadhan' });
+  const card = page.getByRole('listitem').filter({ hasText: 'Yusri Ramadhan, S.Hum.' });
   await expect(card).toContainText('08.30 – 08.45');
   await expect(card).toContainText('In progress');
   await expect(card).toContainText('Language Room');
@@ -196,7 +196,7 @@ test('live dashboard: public, no sign-in; shows the consultation in progress wit
   // The SD page never shows SMP–SMA teachers.
   await page.goto('/now/sd?now=08:33');
   await expect(page.getByText('Primary School', { exact: true })).toBeVisible();
-  await expect(page.getByRole('listitem').filter({ hasText: 'Yusri Ramadhan' })).toHaveCount(0);
+  await expect(page.getByRole('listitem').filter({ hasText: 'Yusri Ramadhan, S.Hum.' })).toHaveCount(0);
 
   // Between sessions: nothing in progress, next start shown.
   await page.goto('/now/smp-sma?now=08:20');

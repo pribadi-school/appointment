@@ -12,34 +12,34 @@
 export const TEACHERS_RAW = `
 Ana Nur Maulida, B.Sc. ; Religion ; 7,8,9,10,11,12 ; 10A Homeroom Teacher
 Ildar Iakhin ; Biology ; 10,11 ; 10B Homeroom Teacher
-Nur Annisa, S.Pd. ; Bahasa Indonesia ; - ; 11A Homeroom Teacher
+Nur Annisa, S.Pd., Gr. ; Bahasa Indonesia ; - ; 11A Homeroom Teacher
 Resky Ervaldi Saputra, B.Sc., M.T. ; Chemistry ; 11,12 ; 11B Homeroom Teacher, Research Project Coordinator
-Zalika Putri Intan Palupi ; English ; 12 ; 12A Homeroom Teacher
-Muhammad Fadli, S.T. ; - ; - ; 12B Homeroom Teacher
-Maulida Indri Nur Azizah, S.Pd. ; Global Perspective - Business - IPS ; 7,8,9,10,11,12 ; 7A Homeroom Teacher
-Muhammad Zuhri Agistian ; Computing - ICT ; 7,8,9,10,11,12 ; 7B Homeroom Teacher
+Zalika Putri Intan Palupi, S.Pd. ; English ; 12 ; 12A Homeroom Teacher
+M. Fadli, S.T. ; - ; - ; 12B Homeroom Teacher
+Maulida Indri Nur Azizah, S.Pd., Gr. ; Global Perspective - Business - IPS ; 7,8,9,10,11,12 ; 7A Homeroom Teacher
+M. Dhzuhri Agistian, S.Pd. ; Computing - ICT ; 7,8,9,10,11,12 ; 7B Homeroom Teacher
 Furqon Latif Hamdani, BA. ; Religion ; 7,8,9,10,11,12 ; 7C Homeroom Teacher
-Nadiatul Hikmah ; Science ; 7,8 ; 8A Homeroom Teacher
-Yusri Ramadhan ; Bahasa Indonesia ; 8,10 ; 8B Homeroom Teacher, OSIS Coordinator (Male)
-Nairah Umpa Camid ; English ; 9,11 ; 9A Homeroom Teacher
+Nadiatul Hikmah, S.T. ; Science ; 7,8 ; 8A Homeroom Teacher
+Yusri Ramadhan, S.Hum. ; Bahasa Indonesia ; 8,10 ; 8B Homeroom Teacher, OSIS Coordinator (Male)
+Nairah Umpa Camid, LPT. M.Ed. ; English ; 9,11 ; 9A Homeroom Teacher
 Abdul Kadir Abdullah, S.E., M.Pd. ; Sundanese ; 7,8,9,10,11,12 ; 9B Homeroom Teacher
-Aldila Nimas Savitri, S.Pd. ; English ; 7,12 ; Career Counselor (Girls)
+Aldila Nimas Savitri, S.Pd., Gr. ; English ; 7,12 ; Career Counselor (Girls)
 Budi Effendi Nugroho, B.Sc. ; Turkish ; 11 ; Fathers Club
 Umedjon Rustamov ; Science ; 7,8 ; Guidance Counselor
 Nur Amira Nugroho ; Turkish ; 11 ; Mothers Club
 Ujang Irpan, S.Pd. ; Mathematics ; 11,12 ; Olympiad Coordinator
-Antinah ; Physics - Mathematics ; 8,10 ; Olympiad Coordinator
-Reza Audia ; PPKn ; 9,10 ; OSIS Coordinator (Female)
-Siti Masitoh, S.Mat ; Mathematics ; 7 ; School Culture (Girls)
+Antinah, S.Pd. ; Physics - Mathematics ; 8,10 ; Olympiad Coordinator
+Reza Audia, S.E. ; PPKn ; 9,10 ; OSIS Coordinator (Female)
+Siti Masitoh, S.Mat, Gr. ; Mathematics ; 7 ; School Culture (Girls)
 Bibit Wiyana, M.Pd. ; PPKn ; 11,12 ; SMA Principal
 Biadelma Nanda Illiandi, B.Sc., M.Sc. ; Physics ; 9 ; SMP Principal
-Midyeal Fioleta, M.Pd. ; Bahasa Indonesia ; 7,9 ; -
-Alza Kirana Thaharah ; Biology ; 9,10 ; -
+Meidyal Fioleta, M.Pd. ; Bahasa Indonesia ; 7,9 ; -
+Alza Kirana Thaharah, S.Si. ; Biology ; 9,10 ; -
 Kevin Kaenji Wayoan, S.Psi, M.Sc ; Career Counselor (Boys) ; - ; -
 Eki Maulana, B.Sc., M.Si. ; Chemistry ; 9 ; -
-Irmaya Sari ; Chemistry ; 10 ; -
-Rayhan Baist ; English ; 7,8 ; -
-Muhammad Mulyono ; Music ; 7,8,9,10,11,12 ; -
+Irmaya Sari, S.Pd. ; Chemistry ; 10 ; -
+M. Raehan Baist Rizki, S.Pd. ; English ; 7,8 ; -
+M. Mulyono, S.Pd.I. ; Music ; 7,8,9,10,11,12 ; -
 Dhona Chindy Ferdiana ; Physical Education (Female) ; 7,8,9,10,11,12 ; -
 Ewa Hilal Kamaluddin, S.Pd. ; Physical Education (Male) ; 7,8,9,10,11,12 ; -
 Sutirto, S.Si., MT. ; Physics - Mathematics ; 9,11,12 ; -
@@ -64,8 +64,10 @@ export const SD_RAW = `
 /** Teachers seeded as not available (hidden from parents). */
 export const UNAVAILABLE_RAW = `
 Selvia Noviani, S.Pd. ; Art
-Muhammad Ishaq Nurdin ; Mathematics
+M. Ishaq Nurdin, B.Sc. ; Mathematics
 Triyanda, S.Pd. ; Religion
+Mansur Atamudarov, S.Pd. ; -
+Muhammad Amirul Fataa, B.Sc. ; -
 `;
 
 /**

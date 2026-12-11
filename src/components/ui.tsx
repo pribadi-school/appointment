@@ -303,20 +303,7 @@ export function IconTile(_: { tone: Tone; children: ReactNode; className?: strin
 }
 
 /** Badge with initials (or an SD grade number): rounded square in an accent colour. */
-export function Avatar({ text, size = 'md', muted, tone }: { text: string; size?: 'sm' | 'md' | 'lg' | 'xl'; muted?: boolean; tone?: Tone }) {
-  return (
-    <span
-      aria-hidden
-      className={cx(
-        'inline-flex shrink-0 items-center justify-center font-extrabold',
-        muted ? 'bg-surface-muted text-muted-foreground' : TONES[tone ?? 'blue'],
-        size === 'sm' && 'size-9 rounded-tile text-xs',
-        size === 'md' && 'size-11 rounded-control text-sm',
-        size === 'lg' && 'size-12 rounded-control text-[15px]',
-        size === 'xl' && 'size-[52px] rounded-xl text-base',
-      )}
-    >
-      {text}
-    </span>
-  );
+/** Initials picture. Turned off on 11 Dec 2026 (no initials pictures of teachers): renders nothing. */
+export function Avatar(_: { text: string; size?: 'sm' | 'md' | 'lg' | 'xl'; muted?: boolean; tone?: Tone }) {
+  return null;
 }

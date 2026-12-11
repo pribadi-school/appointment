@@ -1,15 +1,15 @@
 /** Step 1: parent name, child name, class (bottom sheet) and WhatsApp number. */
 import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { CalendarDays, Check, ChevronDown, Clock, Presentation, Timer } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { BottomSheet } from '../../components/BottomSheet';
 import { StickyBar } from '../../components/Header';
-import { Button, Card, Field, FieldError, IconTile, Notice, Skeleton, cx } from '../../components/ui';
+import { Button, Field, FieldError, Notice, cx } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { normalizePhone } from '../../lib/phone';
 import { classLabel } from '../../lib/teachers';
-import { fmtDate, fmtDates, levelDates, scheduleFor, teacherSchedule } from '../../lib/time';
+import { fmtDate, levelDates, scheduleFor, teacherSchedule } from '../../lib/time';
 import { bookingOpenFor, classesFor, type Lang, type ParentDetails } from '../../lib/types';
 import type { Flow } from '../BookPage';
 
@@ -83,39 +83,6 @@ export function DetailsStep({ flow }: { flow: Flow }) {
 
   return (
     <>
-      {loading || !settings || !sch ? (
-        <Skeleton className="mb-5 h-20 rounded-card" />
-      ) : (
-        // Event info as small icon tiles (design P2).
-        <Card className="mb-5 grid grid-cols-2 gap-x-2.5 gap-y-3 p-3.5">
-          <p className="col-span-2 flex items-center gap-2.5 text-[13px] leading-[18px] font-bold text-foreground">
-            <IconTile tone="blue" className="size-9 rounded-tile">
-              <CalendarDays className="size-[18px]" />
-            </IconTile>
-            {fmtDates(levelDates(settings, flow.level), lang)}
-          </p>
-          <p className="flex items-center gap-2.5 text-[13px] font-bold text-foreground tabular-nums">
-            <IconTile tone="amber" className="size-9 rounded-tile">
-              <Clock className="size-[18px]" />
-            </IconTile>
-            {sch.dayStart.replace(':', '.')} – {sch.dayEnd.replace(':', '.')}
-          </p>
-          <p className="flex items-center gap-2.5 text-[13px] font-bold text-foreground">
-            <IconTile tone="teal" className="size-9 rounded-tile">
-              <Timer className="size-[18px]" />
-            </IconTile>
-            {t('minutes', { n: sch.slotMinutes })}
-          </p>
-          {flow.level === 'smp_sma' && settings.slcStart && settings.slcMinutes && (
-            <p className="col-span-2 flex items-center gap-2.5 text-[13px] leading-[18px] font-bold text-foreground">
-              <IconTile tone="violet" className="size-9 rounded-tile">
-                <Presentation className="size-[18px]" />
-              </IconTile>
-              <span>{t('slc_info', { time: settings.slcStart.replace(':', '.'), minutes: settings.slcMinutes })}</span>
-            </p>
-          )}
-        </Card>
-      )}
 
       {closed && (
         <div className="mb-5">
@@ -196,7 +163,7 @@ export function DetailsStep({ flow }: { flow: Flow }) {
           >
             <span id="class-value" className={form.childClass ? 'font-semibold text-foreground' : 'text-muted-foreground'}>
               {form.childClass ? (
-                <span className="rounded-lg bg-tone-violet px-2.5 py-1 text-[13px] font-extrabold text-on-tone-violet">{classLabel(form.childClass, t)}</span>
+                <span className="font-extrabold text-foreground">{classLabel(form.childClass, t)}</span>
               ) : (
                 t('f_chooseClass')
               )}

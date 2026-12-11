@@ -266,9 +266,6 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
         <section className="relative mb-4 overflow-hidden rounded-[24px] bg-action p-5 text-on-primary">
           <div aria-hidden className="absolute -top-20 -right-16 size-[200px] rounded-full bg-hero-circle" />
           <div className="relative flex items-start gap-3.5">
-            <span aria-hidden className="inline-flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-surface text-lg font-extrabold text-action-strong">
-              {avatarText(teacher)}
-            </span>
             <div className="min-w-0 flex-1">
               <h1 className="text-xl leading-snug font-extrabold text-on-primary">{teacher?.name}</h1>
               <p className="mt-0.5 flex items-center gap-1 text-sm text-on-hero-soft">

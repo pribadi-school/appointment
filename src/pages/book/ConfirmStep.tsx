@@ -8,7 +8,7 @@ import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { formatPhone, normalizePhone } from '../../lib/phone';
-import { avatarText, classLabel } from '../../lib/teachers';
+import { classLabel } from '../../lib/teachers';
 import { fmtDate, fmtRange, jakartaDate, teacherMinutes } from '../../lib/time';
 import { errorCode, type ErrorCode } from '../../lib/types';
 import type { Flow } from '../BookPage';
@@ -69,9 +69,6 @@ export function ConfirmStep({ flow }: { flow: Flow }) {
     <>
       <Card className="overflow-hidden rounded-[22px] shadow-raised">
         <div className="flex items-center gap-3.5 bg-action-tint p-[18px]">
-          <span aria-hidden className="inline-flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-surface text-[17px] font-extrabold text-action-strong">
-            {avatarText(teacher)}
-          </span>
           <div className="min-w-0">
             <p className="text-xs font-bold tracking-[0.04em] text-action-strong uppercase">
               {flow.level === 'sd' ? `${t('sd_teachers')} · ${classLabel(teacher.homeroomClass, t)}` : t('c_teacher')}

@@ -119,7 +119,7 @@ test('SD (English): class → 15-minute time from 08.00 → confirm → booked',
   await page.getByRole('dialog').getByRole('button', { name: '8B', exact: true }).click();
   await page.getByRole('group', { name: 'Which day will you come?' }).getByRole('button').last().click();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: /Yusri Ramadhan/ }).first().click();
+  await page.getByRole('button', { name: /Yusri Ramadhan, S\.Hum\./ }).first().click();
   await expect(page.getByRole('button', { name: '08.00, Selected' })).toBeVisible(); // earliest free time
   await expect(page.getByRole('button', { name: '08.30, You’re booked' })).toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByRole('button', { name: '08.15, Available' })).toBeVisible();
@@ -181,7 +181,7 @@ test('menu: reach every part of the app from the header; header fits a 360 px ph
 
   // Signed-in teacher header (Log out + language + menu) still fits.
   await page.getByRole('button', { name: /Your name/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /Nairah Umpa Camid/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Nairah Umpa Camid, LPT\. M\.Ed\./ }).click();
   await page.getByLabel('Teacher PIN').fill('1234');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();

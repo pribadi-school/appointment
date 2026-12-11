@@ -41,9 +41,8 @@ test.describe('360 px phone', () => {
     await expect(page.getByText('Please enter your name.')).toBeVisible();
     await expect(page.getByText('Please choose your child’s class.')).toBeVisible();
     await expect(page.getByText('Please choose a day.')).toBeVisible();
-    // Two days to choose from; the homeroom (Student Led Conference) times are shown.
+    // Two days to choose from.
     await expect(page.getByRole('group', { name: 'Which day will you come?' }).getByRole('button')).toHaveCount(2);
-    await expect(page.getByText('Student Led Conference (homeroom teacher): 15 min, from 08.00')).toBeVisible();
 
     await fillDetails(
       page,
@@ -57,9 +56,9 @@ test.describe('360 px phone', () => {
     const groups = page.locator('section h2');
     await expect(groups.first()).toHaveText(/Homeroom teacher · 8B/i);
     await expect(groups.last()).toHaveText(/Counselors & Leadership/i);
-    await expect(page.locator('section').first().getByRole('button', { name: /Yusri Ramadhan/ })).toBeVisible();
+    await expect(page.locator('section').first().getByRole('button', { name: /Yusri Ramadhan, S\.Hum\./ })).toBeVisible();
     // Other classes' homeroom teachers (9A: Nairah Umpa Camid) only hold their own class's SLC: not listed.
-    await expect(page.getByRole('button', { name: /Nairah Umpa Camid/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Nairah Umpa Camid, LPT\. M\.Ed\./ })).toHaveCount(0);
     // Grade 8 parent must not see a grade-12-only teacher.
     await expect(page.getByRole('button', { name: /Zalika Putri Intan Palupi/ })).toHaveCount(0);
     // Hidden (unavailable) teachers never appear.
@@ -67,14 +66,14 @@ test.describe('360 px phone', () => {
     await expectNoHorizontalScroll(page);
 
     // Search works.
-    await page.getByRole('searchbox').fill('rayhan');
-    await expect(page.getByRole('button', { name: /Rayhan Baist/ })).toBeVisible();
+    await page.getByRole('searchbox').fill('raehan');
+    await expect(page.getByRole('button', { name: /M\. Raehan Baist Rizki, S\.Pd\./ })).toBeVisible();
     await page.getByRole('searchbox').fill('');
 
     // Student Led Conference first: other teachers are locked until the homeroom teacher is booked.
     await expect(page.getByText('Start with the Student Led Conference')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Rayhan Baist.*Book the homeroom teacher first/ })).toHaveAttribute('aria-disabled', 'true');
-    await page.getByRole('button', { name: /Yusri Ramadhan/ }).first().click();
+    await expect(page.getByRole('button', { name: /M\. Raehan Baist Rizki, S\.Pd\..*Book the homeroom teacher first/ })).toHaveAttribute('aria-disabled', 'true');
+    await page.getByRole('button', { name: /Yusri Ramadhan, S\.Hum\./ }).first().click();
 
     // Step 3: the chosen day's times; the homeroom teacher has 15-minute slots from 08.00.
     // Earliest time is preselected (smart default); choose 09.15.
@@ -102,14 +101,14 @@ test.describe('360 px phone', () => {
     const text = decodeURIComponent((await wa.getAttribute('href'))!.split('text=')[1]);
     expect(text).toContain('Parent–Teacher Consultation');
     expect(text).toContain('09.15 – 09.30');
-    expect(text).toContain('Yusri Ramadhan');
+    expect(text).toContain('Yusri Ramadhan, S.Hum.');
 
     // Book another teacher: details kept, the booked teacher is marked.
     await page.getByRole('button', { name: 'Book another teacher' }).click();
     await expect(page.getByRole('heading', { name: 'Choose a teacher' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Yusri Ramadhan.*Booked · .+ · 09\.15/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Yusri Ramadhan, S\.Hum\..*Booked · .+ · 09\.15/ })).toBeVisible();
     await expect(page.getByText('Start with the Student Led Conference')).toHaveCount(0);
-    await page.getByRole('button', { name: /Rayhan Baist/ }).click();
+    await page.getByRole('button', { name: /M\. Raehan Baist Rizki, S\.Pd\./ }).click();
 
     // Times overlapping the first booking (09.15–09.30) are blocked with a short reason;
     // right next to it is "Too close" (time to walk to the next room).
@@ -128,8 +127,8 @@ test.describe('360 px phone', () => {
     await expect(page.getByRole('heading', { name: 'My schedule' })).toBeVisible();
     const items = page.locator('ol > li');
     await expect(items).toHaveCount(2);
-    await expect(items.nth(0)).toContainText('Yusri Ramadhan');
-    await expect(items.nth(1)).toContainText('Rayhan Baist');
+    await expect(items.nth(0)).toContainText('Yusri Ramadhan, S.Hum.');
+    await expect(items.nth(1)).toContainText('M. Raehan Baist Rizki, S.Pd.');
     await expectNoHorizontalScroll(page);
 
     // Cancel one; it disappears and the slot frees up.
@@ -216,7 +215,7 @@ test.describe('360 px phone', () => {
     const watcher = await context.newPage();
     await watcher.goto('/board');
     await watcher.getByRole('radio', { name: /Grid/ }).click();
-    const cell = watcher.getByRole('img', { name: /^Yusri Ramadhan, 11\.00: Available$/ });
+    const cell = watcher.getByRole('img', { name: /^Yusri Ramadhan, S\.Hum\., 11\.00: Available$/ });
     await expect(cell).toBeVisible();
 
     const parent = await context.newPage();
@@ -225,13 +224,13 @@ test.describe('360 px phone', () => {
       parent: 'Your name', child: 'Child’s name', cls: 'Child’s class', phone: 'WhatsApp number',
     });
     await parent.getByRole('button', { name: 'Continue' }).click();
-    await parent.getByRole('button', { name: /Yusri Ramadhan/ }).first().click();
+    await parent.getByRole('button', { name: /Yusri Ramadhan, S\.Hum\./ }).first().click();
     await parent.getByRole('button', { name: '11.00, Available' }).click();
     await parent.getByRole('button', { name: /^Continue · .+ · 11\.00$/ }).click();
     await parent.getByRole('button', { name: 'Book now' }).click();
     await expect(parent.getByRole('heading', { name: 'Booked!' })).toBeVisible();
 
-    await expect(watcher.getByRole('img', { name: /^Yusri Ramadhan, 11\.00: Taken$/ })).toBeVisible({ timeout: 5000 });
+    await expect(watcher.getByRole('img', { name: /^Yusri Ramadhan, S\.Hum\., 11\.00: Taken$/ })).toBeVisible({ timeout: 5000 });
   });
 });
 

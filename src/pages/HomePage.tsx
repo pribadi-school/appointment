@@ -55,12 +55,13 @@ export function HomePage() {
             {settings && shortDates(levelDates(settings, 'smp_sma'), lang)}
           </p>
         </div>
-        <div className="mx-auto mt-4 flex min-h-[64px] w-full max-w-3xl shrink grow-0 basis-[327px] flex-col">
+        {/* Fills the blue area (up to 480 px tall), with room around it. */}
+        <div className="mx-auto flex max-h-[480px] min-h-[64px] w-full max-w-3xl shrink grow-[100] basis-0 flex-col px-5 pt-4 pb-6">
           <HomeIllustration className="relative min-h-0 flex-1" />
         </div>
 
         {/* White panel with a straight top edge, filling the rest of the screen. */}
-        <div className="relative z-[1] -mt-4 flex-1 shrink-0 bg-surface shadow-panel">
+        <div className="relative z-[1] shrink-0 grow bg-surface shadow-panel">
           <div className="mx-auto max-w-3xl px-4 pt-[26px] pb-4">
             <h2 className="mx-1 mb-3.5 text-[17px] leading-[22px] font-extrabold text-foreground">{t('home_choose')}</h2>
             <ul className="grid grid-cols-2 gap-3">

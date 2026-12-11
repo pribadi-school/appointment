@@ -55,8 +55,8 @@ export function HomePage() {
             {settings && shortDates(levelDates(settings, 'smp_sma'), lang)}
           </p>
         </div>
-        {/* Fills the blue area (up to 480 px tall); its bottom slides under the white panel. */}
-        <div className="mx-auto -mb-14 flex max-h-[480px] min-h-[64px] w-full max-w-3xl shrink grow-[100] basis-0 flex-col px-2 pt-1">
+        {/* Fills the blue area (up to 480 px tall); the white panel covers only the circle and easel feet, never the report card. */}
+        <div className="mx-auto -mb-14 flex max-h-[528px] min-h-[112px] w-full max-w-3xl shrink grow-[100] basis-0 flex-col px-2 pt-1 pb-12">
           <HomeIllustration className="relative min-h-0 flex-1" />
         </div>
 

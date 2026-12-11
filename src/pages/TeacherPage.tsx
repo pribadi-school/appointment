@@ -50,6 +50,11 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
   const [error, setError] = useState<ErrorCode | null>(null);
   const teacher = teachers.find((x) => x.id === teacherId);
   const list = teachers.filter((x) => !query || x.name.toLowerCase().includes(query.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
+  // Two groups, SD first (SD classes in grade order), then SMP–SMA by name.
+  const groups = [
+    { key: 'sd', title: t('lvl_sd'), items: list.filter((x) => x.level === 'sd').sort((a, b) => Number(a.homeroomClass) - Number(b.homeroomClass)) },
+    { key: 'smp_sma', title: t('lvl_smp'), items: list.filter((x) => x.level !== 'sd') },
+  ].filter((g) => g.items.length > 0);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -135,29 +140,36 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
             className="h-12 w-full rounded-control border-[1.5px] border-border-strong bg-surface pr-3 pl-9 text-base outline-none focus:border-action focus:ring-1 focus:ring-action"
           />
         </div>
-        <ul className="-mx-2">
-          {list.map((x) => (
-            <li key={x.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  setTeacherId(x.id);
-                  setSheet(false);
-                  setError(null);
-                }}
-                className={cx('flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-surface-page', x.id === teacherId && 'bg-action-tint')}
-              >
-                <Avatar text={avatarText(x)} size="sm" muted={!x.available} tone={x.level === 'sd' ? 'amber' : toneFor(x.name)} />
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold text-foreground">{x.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {x.level === 'sd' ? `${t('lvl_sd')} · ${classLabel(x.homeroomClass, t)}` : (x.subject ?? x.role ?? '')}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        {groups.map((g) => (
+          <section key={g.key} aria-labelledby={`tg-${g.key}`} className="mb-3 last:mb-0">
+            <h3 id={`tg-${g.key}`} className="sticky top-0 z-[1] bg-surface py-1.5 text-xs font-extrabold tracking-[0.06em] text-muted-foreground uppercase">
+              {g.title}
+            </h3>
+            <ul className="-mx-2">
+              {g.items.map((x) => (
+                <li key={x.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTeacherId(x.id);
+                      setSheet(false);
+                      setError(null);
+                    }}
+                    className={cx('flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-surface-page', x.id === teacherId && 'bg-action-tint')}
+                  >
+                    <Avatar text={avatarText(x)} size="sm" muted={!x.available} tone={x.level === 'sd' ? 'amber' : toneFor(x.name)} />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-foreground">{x.name}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {x.level === 'sd' ? classLabel(x.homeroomClass, t) : (x.subject ?? x.role ?? '')}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </BottomSheet>
     </div>
   );

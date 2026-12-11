@@ -19666,7 +19666,8 @@ var MIGRATIONS = [
 	],
 	[addColumn("settings", "break_start", "TIME NULL"), addColumn("settings", "break_end", "TIME NULL")],
 	[addColumn("settings", "sd_break_start", "TIME NULL"), addColumn("settings", "sd_break_end", "TIME NULL")],
-	[addColumn("settings", "pause_minutes", "SMALLINT NOT NULL DEFAULT 0"), addColumn("settings", "sd_pause_minutes", "SMALLINT NOT NULL DEFAULT 0")]
+	[addColumn("settings", "pause_minutes", "SMALLINT NOT NULL DEFAULT 0"), addColumn("settings", "sd_pause_minutes", "SMALLINT NOT NULL DEFAULT 0")],
+	[addColumn("settings", "smp_second_date", "DATE NULL")]
 ];
 /** Creates/updates the tables. Returns how many migrations were applied. */
 async function applySchema(pool) {
@@ -19767,6 +19768,39 @@ function normalizePhone(input) {
 /** Child-name key used for "one slot per teacher per child". Mirrors the DB. */
 var childKey = (name) => name.trim().replace(/\s+/g, " ").toLowerCase();
 var firstNameKey = (name) => childKey(name).split(" ")[0] ?? "";
+//#endregion
+//#region src/lib/rules.ts
+var MINUTE = 6e4;
+/**
+* Can a parent take [start, start + minutes) at `level`, given what they hold?
+*   'busy'      overlaps one of their bookings (any level; "one room at a time")
+*   'tooClose'  two SMP–SMA consultations with different teachers back to
+*               back: at least one slot length (of the new one) must stay
+*               free between them, to walk to the other room
+*   null        fine
+* `walkGap` false (admin) checks overlap only.
+*/
+function parentClash(start, minutes, level, teacherId, held, walkGap = true) {
+	let out = null;
+	for (const h of held) {
+		if (start < h.start + h.minutes * MINUTE && h.start < start + minutes * MINUTE) return "busy";
+		if (walkGap && level === "smp_sma" && h.level === "smp_sma" && h.teacherId !== teacherId) {
+			const gap = minutes * MINUTE;
+			if (start < h.start + h.minutes * MINUTE + gap && h.start < start + minutes * MINUTE + gap) out = "tooClose";
+		}
+	}
+	return out;
+}
+/**
+* SMP–SMA: the Student Led Conference with the class's homeroom teacher comes
+* first. The ids of the homeroom teacher(s) a child of `childClass` must book
+* before any other SMP–SMA teacher; empty = no requirement (SD, or no
+* available homeroom teacher set for the class).
+*/
+function homeroomIds(teachers, childClass) {
+	const cls = childClass.trim().toUpperCase();
+	return teachers.filter((t) => t.level === "smp_sma" && t.available && (t.homeroomClass ?? "").toUpperCase() === cls).map((t) => t.id);
+}
 //#endregion
 //#region src/lib/time.ts
 var TZ = "Asia/Jakarta";
@@ -19887,7 +19921,8 @@ var toSettings = (r) => ({
 	sdBreakStart: hhmm(r.sd_break_start),
 	sdBreakEnd: hhmm(r.sd_break_end),
 	pauseMinutes: Number(r.pause_minutes ?? 0),
-	sdPauseMinutes: Number(r.sd_pause_minutes ?? 0)
+	sdPauseMinutes: Number(r.sd_pause_minutes ?? 0),
+	smpSecondDate: r.smp_second_date || null
 });
 var toTeacher = (r) => ({
 	id: r.id,
@@ -19932,7 +19967,7 @@ var teacherMinutes = (s, t) => t.slot_minutes ?? (t.level === "sd" ? s.sd_slot_m
 */
 function teacherSlotOk(s, t, slotMs) {
 	const local = new Date(slotMs + TZ_OFFSET_MS).toISOString();
-	if (local.slice(0, 10) !== s.event_date || local.slice(17, 23) !== "00.000") return false;
+	if (!(t.level === "sd" || !s.smp_second_date ? [s.event_date] : [s.event_date, s.smp_second_date]).includes(local.slice(0, 10)) || local.slice(17, 23) !== "00.000") return false;
 	const tMin = Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
 	const sd = t.level === "sd";
 	const dStart = minutes(t.day_start ?? (sd ? s.sd_day_start : s.day_start));
@@ -20005,15 +20040,32 @@ function createBackend(pool, database, clock = Date.now) {
 			await c.query(`DELETE FROM login_failures WHERE lock_key LIKE 'teacher:%'`);
 		});
 	}
-	/** Does this phone already have a booking overlapping [slot, slot + len)? (Caller holds the phone's lock.) */
-	async function parentOverlaps(c, s, phone, slotMs, len, exclude) {
-		return (await rows(c, `SELECT b.id, b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes
+	/**
+	* Would [slot, slot + len) at `level` clash with this phone's bookings?
+	* Fails PARENT_BUSY on an overlap (any level) and, when `walkGap` (parents),
+	* PARENT_TOO_CLOSE for SMP–SMA back to back. (Caller holds the phone's lock.)
+	*/
+	async function checkParentClash(c, s, phone, slotMs, len, level, teacherId, exclude, walkGap) {
+		const held = (await rows(c, `SELECT b.id, b.teacher_id, b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes
          FROM bookings b JOIN teachers t ON t.id = b.teacher_id
-        WHERE b.phone = ? AND b.kind = 'booking'`, [phone])).some((b) => {
-			if (b.id === exclude) return false;
-			const start = fromSqlTime(b.slot_start);
-			return start < slotMs + len * 6e4 && slotMs < start + teacherMinutes(s, b) * 6e4;
-		});
+        WHERE b.phone = ? AND b.kind = 'booking'`, [phone])).filter((b) => b.id !== exclude).map((b) => ({
+			start: fromSqlTime(b.slot_start),
+			minutes: teacherMinutes(s, b),
+			level: b.level === "sd" ? "sd" : "smp_sma",
+			teacherId: b.teacher_id
+		}));
+		const clash = parentClash(slotMs, len, level === "sd" ? "sd" : "smp_sma", teacherId, held, walkGap);
+		if (clash === "busy") fail("PARENT_BUSY");
+		if (clash === "tooClose") fail("PARENT_TOO_CLOSE");
+	}
+	/** SMP–SMA parents: the class's homeroom teacher (Student Led Conference) first. Ids of the homeroom teacher(s), or []. */
+	async function homeroomOf(c, childClass) {
+		return homeroomIds((await rows(c, `SELECT id, level, available, homeroom_class FROM teachers WHERE level = 'smp_sma' AND homeroom_class = ?`, [childClass])).map((t) => ({
+			id: t.id,
+			level: "smp_sma",
+			homeroomClass: t.homeroom_class,
+			available: Boolean(t.available)
+		})), childClass);
 	}
 	/** Turn a duplicate-key error into the friendly code; rethrow anything else. */
 	function mapDuplicate(e) {
@@ -20056,7 +20108,17 @@ function createBackend(pool, database, clock = Date.now) {
 			if (!t || !t.available) fail("TEACHER_UNAVAILABLE");
 			if (!classFitsLevel(childClass, t.level)) fail("INVALID_INPUT");
 			if (!teacherSlotOk(s, t, slotMs)) fail("INVALID_SLOT");
-			if (phone && await parentOverlaps(c, s, phone, slotMs, teacherMinutes(s, t), null)) fail("PARENT_BUSY");
+			if (phone) await checkParentClash(c, s, phone, slotMs, teacherMinutes(s, t), t.level, teacherId, null, createdBy === "parent");
+			if (createdBy === "parent" && phone && t.level === "smp_sma") {
+				const ids = await homeroomOf(c, childClass);
+				if (ids.length && !ids.includes(teacherId)) {
+					if (!await one(c, `SELECT 1 FROM bookings WHERE phone = ? AND kind = 'booking' AND child_key = ? AND teacher_id IN (${ids.map(() => "?").join(",")})`, [
+						phone,
+						childKey(childName),
+						...ids
+					])) fail("HOMEROOM_FIRST");
+				}
+			}
 			const id = (0, node_crypto.randomUUID)();
 			try {
 				return {
@@ -20158,7 +20220,17 @@ function createBackend(pool, database, clock = Date.now) {
 			if (!first || !mine.some((b) => firstNameKey(b.child_name ?? "") === first)) fail("NOT_FOUND");
 			const b = mine.find((x) => x.id === str(bookingId)) ?? fail("NOT_FOUND");
 			if (b.status !== "booked" || fromSqlTime(b.slot_start) <= clock()) fail("CANNOT_CANCEL");
-			await pool.query("DELETE FROM bookings WHERE id = ?", [b.id]);
+			await tx(pool, async (c) => {
+				if (b.child_class && (await homeroomOf(c, b.child_class)).includes(b.teacher_id)) {
+					if (await one(c, `SELECT 1 FROM bookings x JOIN teachers t ON t.id = x.teacher_id
+                WHERE x.phone = ? AND x.kind = 'booking' AND x.child_key = ? AND x.id <> ? AND t.level = 'smp_sma'`, [
+						p,
+						b.child_key,
+						b.id
+					])) fail("CANCEL_OTHERS_FIRST");
+				}
+				await c.query("DELETE FROM bookings WHERE id = ?", [b.id]);
+			}, parentLockName(database, p));
 			await bump(pool, "slots");
 		},
 		/**
@@ -20250,7 +20322,7 @@ function createBackend(pool, database, clock = Date.now) {
 				const t = await one(c, "SELECT * FROM teachers WHERE id = ? LOCK IN SHARE MODE", [tId]) ?? fail("NOT_FOUND");
 				if (!teacherSlotOk(s, t, slotMs)) fail("INVALID_SLOT");
 				if (b.kind === "booking" && !classFitsLevel(b.child_class, t.level)) fail("INVALID_INPUT");
-				if (b.kind === "booking" && b.phone && await parentOverlaps(c, s, b.phone, slotMs, teacherMinutes(s, t), b.id)) fail("PARENT_BUSY");
+				if (b.kind === "booking" && b.phone) await checkParentClash(c, s, b.phone, slotMs, teacherMinutes(s, t), t.level, tId, b.id, false);
 				try {
 					await c.query("UPDATE bookings SET teacher_id = ?, slot_start = ? WHERE id = ?", [
 						tId,
@@ -20408,13 +20480,27 @@ function createBackend(pool, database, clock = Date.now) {
 			};
 			const brk = breakPair(x.breakStart, x.breakEnd);
 			const sdBrk = breakPair(x.sdBreakStart, x.sdBreakEnd);
+			const second = trimOrNull(x.smpSecondDate);
+			if (second && (!DATE_RE.test(second) || Number.isNaN(Date.parse(second + "T00:00:00Z")) || second === str(x.eventDate))) fail("INVALID_INPUT");
 			await tx(pool, async (c) => {
 				const old = await settingsRow(c, "FOR UPDATE");
-				const days = Math.round((Date.parse(str(x.eventDate)) - Date.parse(old.event_date)) / 864e5);
-				if (days) await c.query("UPDATE bookings SET slot_start = slot_start + INTERVAL ? DAY ORDER BY slot_start " + (days > 0 ? "DESC" : "ASC"), [days]);
+				const PARK = 36500;
+				const moves = [[old.event_date, str(x.eventDate)]];
+				if (old.smp_second_date && second) moves.push([old.smp_second_date, second]);
+				const moving = moves.filter(([a, b]) => a !== b);
+				for (const [from, to] of moving) {
+					const days = Math.round((Date.parse(to) - Date.parse(from)) / 864e5);
+					const start = Date.parse(from + "T00:00:00+07:00");
+					await c.query("UPDATE bookings SET slot_start = slot_start + INTERVAL ? DAY WHERE slot_start >= ? AND slot_start < ?", [
+						days + PARK,
+						sqlTime(start),
+						sqlTime(start + 864e5)
+					]);
+				}
+				if (moving.length) await c.query("UPDATE bookings SET slot_start = slot_start - INTERVAL ? DAY WHERE slot_start >= ?", [PARK, sqlTime(Date.parse("2090-01-01T00:00:00Z"))]);
 				await c.query(`UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?,
              sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?,
-             sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, updated_at = ? WHERE id = 1`, [
+             sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, updated_at = ? WHERE id = 1`, [
 					x.eventDate,
 					times[0],
 					times[1],
@@ -20429,6 +20515,7 @@ function createBackend(pool, database, clock = Date.now) {
 					sdBrk[1],
 					x.pauseMinutes,
 					x.sdPauseMinutes,
+					second,
 					sqlTime(clock())
 				]);
 				const s = await settingsRow(c);

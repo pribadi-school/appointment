@@ -6,7 +6,7 @@ import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useLive, useNow } from '../../lib/live';
 import { classLabel } from '../../lib/teachers';
-import { breakOf, fmtTime, gridCurrentIndex, levelGrid, slotStarts, teacherSchedule } from '../../lib/time';
+import { breakOf, fmtTime, scheduleFor, gridCurrentIndex, levelGrid, slotStarts, teacherSchedule } from '../../lib/time';
 import { BreakBodyCell, BreakHeadCell, breakColumn, inBreak } from '../../components/BreakMarker';
 import type { Booking, Level, Teacher } from '../../lib/types';
 import { useAdmin } from './AdminPage';
@@ -114,7 +114,7 @@ function LevelGrid({
   const { now } = useNow(15_000);
   const { settings } = useLive();
   const scroller = useRef<HTMLDivElement>(null);
-  const brk = settings ? breakOf(settings) : null;
+  const brk = settings && teachers.length ? breakOf(scheduleFor(settings, teachers[0].level)) : null; // one level per grid
   const current = gridCurrentIndex(starts, now, end, brk);
   const breakCol = breakColumn(starts, brk);
 

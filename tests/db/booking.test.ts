@@ -49,7 +49,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await q('DELETE FROM bookings');
   eventDate = jakartaDay(30);
-  await q('UPDATE settings SET booking_open = 1, event_date = ?, break_start = NULL, break_end = NULL', [eventDate]);
+  await q('UPDATE settings SET booking_open = 1, event_date = ?, break_start = NULL, break_end = NULL, sd_break_start = NULL, sd_break_end = NULL', [eventDate]);
 });
 
 describe('double booking is impossible', () => {
@@ -256,7 +256,7 @@ describe('primary school (SD)', () => {
     await book(g4, at('08:15'), '081211112222', 'Rafi', '4');
     const base: Settings = {
       eventDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
-      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null,
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, sdBreakStart: null, sdBreakEnd: null,
     };
     const save = (sdDayStart: string, sdSlotMinutes: number) => outcome(db.api.adminSaveSettings(token, { ...base, sdDayStart, sdSlotMinutes }));
     // 20-minute SD slots would put 08.15 off the grid → refused, nothing changes.
@@ -304,19 +304,22 @@ describe('break time', () => {
     expect(l.at(-1)).toBe('13:15'); // was 12.45 without the break
   });
 
-  it('the server refuses bookings in the break and takes them after it; counted grades keep their count', async () => {
+  it('each level has its own break: the server refuses bookings in it and takes them after it; counted grades keep their count', async () => {
     const token = await adminToken();
     const s = await db.api.getSettings();
-    await db.api.adminSaveSettings(token, { ...s, breakStart: '10:00', breakEnd: '10:15' });
-    expect(await db.api.getSettings()).toMatchObject({ breakStart: '10:00', breakEnd: '10:15' });
+    await db.api.adminSaveSettings(token, { ...s, breakStart: '10:00', breakEnd: '10:15', sdBreakStart: '09:30', sdBreakEnd: '09:45' });
+    expect(await db.api.getSettings()).toMatchObject({ breakStart: '10:00', breakEnd: '10:15', sdBreakStart: '09:30', sdBreakEnd: '09:45' });
+    // SMP–SMA: 10-min slots from 08.30, break 10.00–10.15.
     expect(await outcome(book(teacherA, at('10:00'), '081277700001'))).toBe('INVALID_SLOT');
     expect(await outcome(book(teacherA, at('10:10'), '081277700002'))).toBe('INVALID_SLOT');
     expect(await outcome(book(teacherA, at('10:15'), '081277700003'))).toBe('OK');
     expect(await outcome(book(teacherA, at('12:20'), '081277700004'))).toBe('INVALID_SLOT'); // grid shifted by 5 min
-    // SD 15-min slots from 08.00: 10.00 is in the break, 10.15 is the next start.
+    expect(await outcome(book(teacherB, at('09:30'), '081277700010'))).toBe('OK'); // the SD break doesn't touch SMP–SMA
+    // SD: 15-min slots from 08.00, its own break 09.30–09.45; the SMP–SMA break doesn't apply.
     const g1 = await sdTeacher(1);
-    expect(await outcome(book(g1, at('10:00'), '081277700005', 'Satu', '1'))).toBe('INVALID_SLOT');
-    expect(await outcome(book(g1, at('10:15'), '081277700006', 'Satu', '1'))).toBe('OK');
+    expect(await outcome(book(g1, at('09:30'), '081277700005', 'Satu', '1'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(g1, at('09:45'), '081277700006', 'Satu', '1'))).toBe('OK');
+    expect(await outcome(book(g1, at('10:00'), '081277700011', 'Satu Dua', '1'))).toBe('OK');
     // Grade 5 (20 slots) keeps all 20: its last slot moves from 12.45 to 13.00.
     const g5 = await sdTeacher(5);
     expect(await outcome(book(g5, at('13:00'), '081277700007', 'Lima', '5'))).toBe('OK');
@@ -336,6 +339,13 @@ describe('break time', () => {
     expect(await save('11:00', '11:10')).toBe('OK');
     expect(await save(null, null)).toBe('OK');
     expect((await db.api.getSettings()).breakStart).toBeNull();
+    // The SD break follows the same rules, separately.
+    const sdSave = (sdBreakStart: string | null, sdBreakEnd: string | null) => outcome(db.api.adminSaveSettings(token, { ...s, sdBreakStart, sdBreakEnd }));
+    await book(await sdTeacher(2), at('09:00'), '081277700012', 'Dua', '2');
+    expect(await sdSave('09:00', '09:15')).toBe('SCHEDULE_CONFLICT');
+    expect(await sdSave('09:20', '09:10')).toBe('INVALID_INPUT');
+    expect(await sdSave('11:00', '11:15')).toBe('OK');
+    expect((await db.api.getSettings()).breakStart).toBeNull(); // SMP–SMA untouched
   });
 });
 
@@ -520,7 +530,7 @@ describe('teacher and admin sessions', () => {
     const newDate = new Date(Date.parse(eventDate) + 7 * 86_400_000).toISOString().slice(0, 10);
     const s: Settings = {
       eventDate: newDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
-      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null,
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, sdBreakStart: null, sdBreakEnd: null,
     };
     await db.api.adminSaveSettings(token, s);
     expect((await db.api.getSlots())[0].slotStart).toBe(Date.parse(`${newDate}T12:20:00+07:00`));

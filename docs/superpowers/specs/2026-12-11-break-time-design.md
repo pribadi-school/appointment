@@ -73,6 +73,13 @@ consultations carry on straight after it.
   day start / after day end).
 - `npm run test:e2e`: time picker skips the break (demo mode), at 360px.
 
+## Update (same day): one break per level
+
+SD now has its own break (`settings.sd_break_start/end`, migration 3,
+`Settings.sdBreakStart/sdBreakEnd`); the first break became SMP–SMA's.
+Each level's break is set in that level's box in Event settings, and every
+screen uses the break of the level it shows (`breakOf(scheduleFor(...))`).
+
 ## Not included
 
-- More than one break, or a different break per level or per teacher.
+- More than one break per level, or a break per teacher.

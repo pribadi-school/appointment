@@ -32,8 +32,9 @@ level:
   named after its **two homeroom teachers**, who sit together. Parents choose
   the class, then a time (15-minute slots from 08.00 to 12.00 by default).
   SD times are set separately from SMP–SMA times in Event settings.
-- **Break** (optional, Event settings): one break for everyone, e.g.
-  10.00–10.15. No slot runs into it; slots carry on from its end. A level
+- **Break** (optional, Event settings): one for SMP–SMA and one for SD,
+  each set in that level's box, e.g. SMP–SMA 10.00–10.15 and SD
+  09.30–09.45. No slot runs into it; slots carry on from its end. A level
   with a fixed end time keeps that end (fewer slots); an SD grade with its
   own number of slots keeps them all (its day ends later).
 
@@ -176,7 +177,7 @@ the starting list from step 4). Delete the file from your computer too.
 ### 6. Before the day (from the Admin page, no code)
 
 1. **Event settings**: set the event date, and the first/last slot times and
-   slot length for SMP–SMA and for SD, and the break if there is one.
+   slot length for SMP–SMA and for SD, and each level's break if any.
    Booking can be opened and closed here or on the dashboard.
 2. **Teachers → Rooms by subject**: replace the placeholder room names with
    the real ones. You can also edit any single teacher's room. SD classes

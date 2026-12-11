@@ -14,8 +14,8 @@ export const hhmm = (t: string) => t.slice(0, 5);
 export const jakartaTime = (date: string, time: string) => Date.parse(`${date}T${hhmm(time)}:00+07:00`);
 
 /**
- * One level's (or teacher's) day: SMP–SMA and SD have their own times and slot
- * lengths; the break is the same for everyone. With a slot count the day is
+ * One level's (or teacher's) day: SMP–SMA and SD have their own times, slot
+ * lengths and break. With a slot count the day is
  * that many slots (skipping the break), otherwise it runs until dayEnd.
  */
 export type Schedule = {
@@ -29,10 +29,9 @@ export type Schedule = {
 };
 
 export function scheduleFor(s: Settings, level: Level): Schedule {
-  const brk = { breakStart: s.breakStart ?? null, breakEnd: s.breakEnd ?? null };
   return level === 'sd'
-    ? { eventDate: s.eventDate, dayStart: s.sdDayStart, dayEnd: s.sdDayEnd, slotMinutes: s.sdSlotMinutes, ...brk }
-    : { eventDate: s.eventDate, dayStart: s.dayStart, dayEnd: s.dayEnd, slotMinutes: s.slotMinutes, ...brk };
+    ? { eventDate: s.eventDate, dayStart: s.sdDayStart, dayEnd: s.sdDayEnd, slotMinutes: s.sdSlotMinutes, breakStart: s.sdBreakStart ?? null, breakEnd: s.sdBreakEnd ?? null }
+    : { eventDate: s.eventDate, dayStart: s.dayStart, dayEnd: s.dayEnd, slotMinutes: s.slotMinutes, breakStart: s.breakStart ?? null, breakEnd: s.breakEnd ?? null };
 }
 
 /**
@@ -64,8 +63,9 @@ export function breakMinutes(s: { breakStart?: string | null; breakEnd?: string 
   return a < b ? [a, b] : null;
 }
 
-/** The break as epoch ms [start, end) on the event day, or null. */
-export function breakOf(s: Schedule | Settings): [number, number] | null {
+/** A level's or teacher's break as epoch ms [start, end) on the event day, or null. */
+// (Not Settings: those hold both levels' breaks — use scheduleFor/teacherSchedule first.)
+export function breakOf(s: Schedule & { sdBreakStart?: never }): [number, number] | null {
   if (!breakMinutes(s)) return null;
   return [jakartaTime(s.eventDate, s.breakStart!), jakartaTime(s.eventDate, s.breakEnd!)];
 }

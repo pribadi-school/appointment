@@ -15,7 +15,7 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useLive, useNow } from '../lib/live';
 import { classLabel } from '../lib/teachers';
-import { breakOf, fmtDate, fmtRange, fmtTime, jakartaDate, jakartaTime, slotStarts, teacherSchedule } from '../lib/time';
+import { breakOf, fmtDate, scheduleFor, fmtRange, fmtTime, jakartaDate, jakartaTime, slotStarts, teacherSchedule } from '../lib/time';
 import { inBreak } from '../components/BreakMarker';
 import { type Booking, type Level, type Settings, type Teacher } from '../lib/types';
 
@@ -185,7 +185,7 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
   const shown = current.slice((page % pages) * perPage, (page % pages + 1) * perPage);
 
   const eventDay = settings && jakartaDate(now) === settings.eventDate;
-  const brk = settings ? breakOf(settings) : null;
+  const brk = settings ? breakOf(scheduleFor(settings, level)) : null;
   const onBreak = Boolean(eventDay) && inBreak(brk, now);
 
   // Text scales with the screen height so it reads from across a hall.

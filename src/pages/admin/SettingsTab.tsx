@@ -24,8 +24,8 @@ export function SettingsTab() {
   useEffect(() => setF(settings), [settings]);
   if (!f || !settings) return null;
 
-  // Break: both empty, or both set with start < end.
-  const breakOk = (!f.breakStart && !f.breakEnd) || (!!f.breakStart && !!f.breakEnd && f.breakStart < f.breakEnd);
+  // Each level's break: both empty, or both set with start < end.
+  const breakOk = breakValid(f.breakStart, f.breakEnd) && breakValid(f.sdBreakStart, f.sdBreakEnd);
   const valid = f.dayStart < f.dayEnd && f.sdDayStart < f.sdDayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) && breakOk;
   const changed = JSON.stringify(f) !== JSON.stringify(settings);
 
@@ -47,38 +47,6 @@ export function SettingsTab() {
           <LevelTimes level="smp_sma" f={f} setF={setF} />
           <LevelTimes level="sd" f={f} setF={setF} />
         </div>
-        <fieldset className="space-y-4 rounded-md border border-border p-4">
-          <legend className="flex items-center gap-1.5 px-1 text-sm font-bold text-foreground">
-            <Coffee className="size-4" aria-hidden />
-            {t('a_s_breakTitle')}
-          </legend>
-          <p className="text-sm text-muted-foreground">{t('a_s_breakNote')}</p>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
-            <Field
-              label={t('a_s_breakStart')}
-              type="time"
-              step={300}
-              value={f.breakStart ?? ''}
-              onChange={(e) => setF({ ...f, breakStart: e.target.value || null })}
-            />
-            <Field
-              label={t('a_s_breakEnd')}
-              type="time"
-              step={300}
-              value={f.breakEnd ?? ''}
-              onChange={(e) => setF({ ...f, breakEnd: e.target.value || null })}
-            />
-            <Button
-              variant="ghost"
-              className="col-span-2 lg:col-span-1"
-              disabled={!f.breakStart && !f.breakEnd}
-              onClick={() => setF({ ...f, breakStart: null, breakEnd: null })}
-            >
-              {t('a_s_breakClear')}
-            </Button>
-          </div>
-          {!breakOk && <FieldError>{t('a_s_breakBad')}</FieldError>}
-        </fieldset>
         <Button
           block
           loading={busy}
@@ -110,10 +78,13 @@ export function SettingsTab() {
   );
 }
 
-/** Start, end and slot length for one level, with a preview of the resulting slots. */
+const breakValid = (a: string | null | undefined, b: string | null | undefined) => (!a && !b) || (!!a && !!b && a < b);
+
+/** Start, end and slot length for one level, its optional break, and a preview of the resulting slots. */
 function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: Settings) => void }) {
   const { t } = useI18n();
   const keys = level === 'sd' ? (['sdDayStart', 'sdDayEnd', 'sdSlotMinutes'] as const) : (['dayStart', 'dayEnd', 'slotMinutes'] as const);
+  const brkKeys = level === 'sd' ? (['sdBreakStart', 'sdBreakEnd'] as const) : (['breakStart', 'breakEnd'] as const);
   const sch = scheduleFor(f, level);
   const starts = sch.dayStart < sch.dayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) ? slotStarts(sch) : [];
   return (
@@ -132,6 +103,35 @@ function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: S
           label: t('minutes', { n: m }),
         }))}
       />
+      <div className="space-y-3 border-t border-border pt-4">
+        <p className="flex items-center gap-1.5 text-sm font-bold text-foreground">
+          <Coffee className="size-4" aria-hidden />
+          {t('a_s_breakTitle')}
+        </p>
+        <p className="text-sm text-muted-foreground">{t('a_s_breakNote')}</p>
+        <div className="grid grid-cols-2 gap-4">
+          <Field
+            label={t('a_s_breakStart')}
+            type="time"
+            step={300}
+            value={sch.breakStart ?? ''}
+            onChange={(e) => setF({ ...f, [brkKeys[0]]: e.target.value || null })}
+          />
+          <Field
+            label={t('a_s_breakEnd')}
+            type="time"
+            step={300}
+            value={sch.breakEnd ?? ''}
+            onChange={(e) => setF({ ...f, [brkKeys[1]]: e.target.value || null })}
+          />
+        </div>
+        {(sch.breakStart || sch.breakEnd) && (
+          <Button variant="ghost" size="sm" onClick={() => setF({ ...f, [brkKeys[0]]: null, [brkKeys[1]]: null })}>
+            {t('a_s_breakClear')}
+          </Button>
+        )}
+        {!breakValid(sch.breakStart, sch.breakEnd) && <FieldError>{t('a_s_breakBad')}</FieldError>}
+      </div>
       {starts.length > 0 && (
         <p className="rounded-md bg-action-tint px-4 py-3 text-sm text-foreground">
           {t('a_s_preview', {

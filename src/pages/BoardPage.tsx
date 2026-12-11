@@ -10,7 +10,7 @@ import { Header } from '../components/Header';
 import { Card, PulseDot, Segmented, Skeleton, cx } from '../components/ui';
 import { useI18n } from '../lib/i18n';
 import { slotKey, useLive, useNow } from '../lib/live';
-import { breakOf, currentSlotIndex, fmtDate, fmtTime, gridCurrentIndex, jakartaDate, levelGrid, slotStarts, slotState, teacherSchedule, type SlotState } from '../lib/time';
+import { breakOf, currentSlotIndex, scheduleFor, fmtDate, fmtTime, gridCurrentIndex, jakartaDate, levelGrid, slotStarts, slotState, teacherSchedule, type SlotState } from '../lib/time';
 import type { Level, Teacher } from '../lib/types';
 
 type View = 'grid' | 'rooms';
@@ -177,7 +177,7 @@ function GridSection({
   const { slots, flashing, settings } = useLive();
   const statusLabel = useStatusLabels();
   const scroller = useRef<HTMLDivElement>(null);
-  const brk = settings ? breakOf(settings) : null;
+  const brk = settings && teachers.length ? breakOf(scheduleFor(settings, teachers[0].level)) : null; // one level per grid
   const current = gridCurrentIndex(starts, now, end, brk);
   const breakCol = breakColumn(starts, brk);
 

@@ -43,6 +43,7 @@ function freshDb(): Db {
   const settings: Settings = {
     eventDate: demoEventDate(), dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
     sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null,
+    sdBreakStart: null, sdBreakEnd: null,
   };
   const db: Db = { settings, teachers, bookings: [], sessions: [] };
   // Pre-fill some bookings so the board looks like a real morning.
@@ -465,11 +466,16 @@ export function createDemoApi(): Api {
       session(db, token, 'admin');
       const bad = (start: string, end: string, len: number) => start >= end || len < 5 || len > 60;
       if (bad(s.dayStart, s.dayEnd, s.slotMinutes) || bad(s.sdDayStart, s.sdDayEnd, s.sdSlotMinutes)) throw new AppError('INVALID_INPUT');
-      // The break: both empty, or start < end on 5-minute steps (same rule as the server).
-      const brk = [s.breakStart, s.breakEnd].map((v) => v?.trim() || null);
-      if ((brk[0] || brk[1]) && (!brk.every((t) => t && /^\d{2}:\d{2}$/.test(t) && Number(t.slice(3)) % 5 === 0) || brk[0]! >= brk[1]!))
-        throw new AppError('INVALID_INPUT');
-      s = { ...s, breakStart: brk[0], breakEnd: brk[1] };
+      // Each level's break: both empty, or start < end on 5-minute steps (same rule as the server).
+      const pair = (a: string | null | undefined, b: string | null | undefined) => {
+        const brk = [a, b].map((v) => v?.trim() || null);
+        if ((brk[0] || brk[1]) && (!brk.every((t) => t && /^\d{2}:\d{2}$/.test(t) && Number(t.slice(3)) % 5 === 0) || brk[0]! >= brk[1]!))
+          throw new AppError('INVALID_INPUT');
+        return brk;
+      };
+      const [breakStart, breakEnd] = pair(s.breakStart, s.breakEnd);
+      const [sdBreakStart, sdBreakEnd] = pair(s.sdBreakStart, s.sdBreakEnd);
+      s = { ...s, breakStart, breakEnd, sdBreakStart, sdBreakEnd };
       const shift = jakartaTime(s.eventDate, '00:00') - jakartaTime(db.settings.eventDate, '00:00');
       const next = { ...db, settings: s, bookings: db.bookings.map((b) => ({ ...b, slotStart: b.slotStart + shift })) };
       if (next.bookings.some((b) => !isValidSlot(next, b.slotStart, db.teachers.find((t) => t.id === b.teacherId))))

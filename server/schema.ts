@@ -144,8 +144,11 @@ export const MIGRATIONS: Step[][] = [
     `INSERT IGNORE INTO live_versions (topic, version) VALUES ('slots', 0), ('teachers', 0), ('settings', 0)`,
   ],
 
-  // 2 — one break for everyone (Jakarta wall time; both NULL = no break)
+  // 2 — a break (Jakarta wall time; both NULL = no break). Since 3: SMP–SMA's.
   [addColumn('settings', 'break_start', 'TIME NULL'), addColumn('settings', 'break_end', 'TIME NULL')],
+
+  // 3 — SD's own break
+  [addColumn('settings', 'sd_break_start', 'TIME NULL'), addColumn('settings', 'sd_break_end', 'TIME NULL')],
 ];
 
 /** Creates/updates the tables. Returns how many migrations were applied. */

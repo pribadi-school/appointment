@@ -9,7 +9,7 @@ import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { useTeacherSlots, type SlotView } from '../../lib/slots';
 import { avatarText, classLabel } from '../../lib/teachers';
-import { breakOf, fmtTime, hourOf, overlaps, teacherMinutes } from '../../lib/time';
+import { breakOf, fmtTime, hourOf, overlaps, teacherMinutes, teacherSchedule } from '../../lib/time';
 import type { Flow } from '../BookPage';
 
 type ChipState = 'available' | 'selected' | 'taken' | 'busy' | 'passed';
@@ -64,7 +64,7 @@ export function TimeStep({ flow }: { flow: Flow }) {
   }, [slots, busyAt, flow, toast, t]);
 
   // Slots grouped by hour; a new group (after a break marker) where the break falls.
-  const brk = settings ? breakOf(settings) : null;
+  const brk = settings && teacher ? breakOf(teacherSchedule(settings, teacher)) : null;
   const byHour = useMemo(() => {
     const out: { hour: string; list: SlotView[]; afterBreak: boolean }[] = [];
     slots.forEach((s, i) => {

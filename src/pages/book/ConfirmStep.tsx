@@ -9,7 +9,7 @@ import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { formatPhone, normalizePhone } from '../../lib/phone';
 import { avatarText, classLabel } from '../../lib/teachers';
-import { fmtDate, fmtRange, teacherMinutes } from '../../lib/time';
+import { fmtDate, fmtRange, jakartaDate, teacherMinutes } from '../../lib/time';
 import { errorCode, type ErrorCode } from '../../lib/types';
 import type { Flow } from '../BookPage';
 
@@ -85,7 +85,7 @@ export function ConfirmStep({ flow }: { flow: Flow }) {
             <span className="tabular-nums">{fmtRange(flow.slotStart, teacherMinutes(settings, teacher))}</span>
           </Row>
           <Row icon={<CalendarDays className="size-[18px]" />} label={t('c_date')}>
-            {fmtDate(settings.eventDate, lang)}
+            {fmtDate(jakartaDate(flow.slotStart), lang)}
           </Row>
           <Row icon={<MapPin className="size-[18px]" />} label={t('c_room')}>
             {teacher.room ?? t('roomTbc')}

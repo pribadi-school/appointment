@@ -17,7 +17,7 @@ import { useLive, useNow } from '../lib/live';
 import { formatPhone } from '../lib/phone';
 import { KEYS, load, save } from '../lib/storage';
 import { avatarText, classLabel } from '../lib/teachers';
-import { breakOf, currentSlotIndex, fmtRange, slotStarts, teacherSchedule } from '../lib/time';
+import { breakOf, currentSlotIndex, fmtDate, fmtRange, jakartaDate, slotStarts, teacherSchedule } from '../lib/time';
 import { BreakMarker, breakBetween } from '../components/BreakMarker';
 import { errorCode, type Booking, type ErrorCode, type Session } from '../lib/types';
 import { waLink } from '../lib/whatsapp';
@@ -153,7 +153,7 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
 }
 
 function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
-  const { t, errorText } = useI18n();
+  const { t, lang, errorText } = useI18n();
   const toast = useToast();
   const { teachers, settings, version } = useLive();
   const { now } = useNow(15_000);
@@ -218,7 +218,7 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
 
   // The teacher's own level decides the times (SD and SMP–SMA differ).
   const sch = settings && teacher ? teacherSchedule(settings, teacher) : null;
-  const starts = useMemo(() => (sch ? slotStarts(sch) : []), [sch?.dayStart, sch?.dayEnd, sch?.slotMinutes, sch?.eventDate, sch?.breakStart, sch?.breakEnd, sch?.slotCount]); // eslint-disable-line react-hooks/exhaustive-deps
+  const starts = useMemo(() => (sch ? slotStarts(sch) : []), [sch?.dayStart, sch?.dayEnd, sch?.slotMinutes, sch?.eventDate, sch?.breakStart, sch?.breakEnd, sch?.slotCount, sch?.pauseMinutes, sch?.dates?.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const minutes = sch?.slotMinutes ?? 10;
   const current = currentSlotIndex(starts, minutes, now);
   const byStart = useMemo(() => new Map((bookings ?? []).map((b) => [b.slotStart, b])), [bookings]);
@@ -284,9 +284,17 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
               const b = byStart.get(s);
               const isNow = i === current;
               const past = s + minutes * 60_000 <= now;
-              const brk = sch ? breakOf(sch) : null;
+              const day = jakartaDate(s);
+              const brk = sch ? breakOf({ ...sch, eventDate: day }) : null;
+              // SMP–SMA's two days: a heading where each day starts.
+              const newDay = (sch?.dates?.length ?? 1) > 1 && (i === 0 || jakartaDate(starts[i - 1]) !== day);
               return (
                 <Fragment key={s}>
+                {newDay && (
+                  <li className={cx('px-1 pb-1 text-sm font-bold text-foreground', i > 0 && 'pt-4')}>
+                    <h2>{fmtDate(day, lang)}</h2>
+                  </li>
+                )}
                 {breakBetween(brk, starts[i - 1], s) && brk && (
                   <li>
                     <BreakMarker range={brk} />

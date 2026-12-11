@@ -1,14 +1,15 @@
 /** Admin dashboard: key numbers, open/close switch and the full-detail grid (one per level). */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Check, UserX } from 'lucide-react';
+import { DayTabs, defaultDay } from '../../components/DayTabs';
 import { Card, Skeleton, Switch, cx } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useLive, useNow } from '../../lib/live';
 import { classLabel } from '../../lib/teachers';
-import { breakOf, fmtTime, scheduleFor, gridCurrentIndex, levelGrid, slotStarts, teacherSchedule } from '../../lib/time';
+import { breakOf, fmtTime, scheduleFor, gridCurrentIndex, jakartaDate, levelDates, levelGrid, onDay, slotStarts, teacherSchedule } from '../../lib/time';
 import { BreakBodyCell, BreakHeadCell, breakColumn, inBreak } from '../../components/BreakMarker';
-import type { Booking, Level, Teacher } from '../../lib/types';
+import type { Booking, Level, Settings, Teacher } from '../../lib/types';
 import { useAdmin } from './AdminPage';
 import { SlotSheet } from './SlotSheet';
 
@@ -19,6 +20,9 @@ export function Dashboard() {
   const { settings, teachers } = useLive();
   const { token, bookings, run } = useAdmin();
   const [open, setOpen] = useState<{ teacherId: string; slotStart: number } | null>(null);
+  // SMP–SMA can run on two days: the grids show one day at a time.
+  const { now } = useNow(60_000);
+  const [picked, setPicked] = useState<string | null>(null);
 
   const map = useMemo(() => new Map((bookings ?? []).map((b) => [`${b.teacherId}|${b.slotStart}`, b])), [bookings]);
   // SD classes in grade order, teachers by name; unavailable last.
@@ -33,6 +37,9 @@ export function Dashboard() {
   );
 
   if (!settings || !bookings) return <Skeleton className="h-[60vh] rounded-lg" />;
+  const dates = levelDates(settings, 'smp_sma');
+  const day = picked && dates.includes(picked) ? picked : defaultDay(dates, jakartaDate(now));
+  const daySettings = onDay(settings, day);
 
   const real = bookings.filter((b) => b.kind === 'booking');
   const totalSlots = teachers.filter((x) => x.available).reduce((n, x) => n + slotStarts(teacherSchedule(settings, x)).length, 0);
@@ -67,15 +74,17 @@ export function Dashboard() {
         </Card>
       </div>
 
+      <DayTabs dates={dates} value={day} onChange={setPicked} className="mb-3 sm:max-w-sm" />
       <p className="mb-3 text-sm text-muted-foreground">{t('a_cellHint')}</p>
       <div className="space-y-6">
         {LEVELS.map((level) => {
           const list = sorted.filter((x) => x.level === level);
-          if (!list.length) return null;
-          const grid = levelGrid(settings, level, list);
+          if (!list.length || !levelDates(settings, level).includes(day)) return null;
+          const grid = levelGrid(daySettings, level, list);
           return (
             <LevelGrid
               key={level}
+              settings={daySettings}
               title={t(level === 'sd' ? 'lvl_sd' : 'lvl_smp')}
               teachers={list}
               starts={grid.starts}
@@ -94,6 +103,7 @@ export function Dashboard() {
 }
 
 function LevelGrid({
+  settings,
   title,
   teachers,
   starts,
@@ -102,6 +112,7 @@ function LevelGrid({
   map,
   onOpen,
 }: {
+  settings: Settings;
   title: string;
   teachers: Teacher[];
   starts: number[];
@@ -112,7 +123,6 @@ function LevelGrid({
 }) {
   const { t } = useI18n();
   const { now } = useNow(15_000);
-  const { settings } = useLive();
   const scroller = useRef<HTMLDivElement>(null);
   const brk = settings && teachers.length ? breakOf(scheduleFor(settings, teachers[0].level)) : null; // one level per grid
   const current = gridCurrentIndex(starts, now, end, brk);

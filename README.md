@@ -28,6 +28,19 @@ The choice is remembered on each device.
 level:
 - **SMP–SMA** (grades 7–12): parents choose a teacher by subject, then a time
   (10-minute slots from 08.30 by default).
+  - **Two days** (optional, Event settings → SMP–SMA "second day"): e.g.
+    18 and 19 December. Every SMP–SMA teacher has the same times on both
+    days; parents pick the day above the times. SD stays on the event date.
+  - **Student Led Conference first**: a parent must book the child's
+    homeroom teacher before any other SMP–SMA teacher (those are optional).
+    Other teachers show a lock until then. While the child has other
+    SMP–SMA bookings, the homeroom booking can't be cancelled by the
+    parent (cancel the others first). A class with no available homeroom
+    teacher books in any order. The admin can book walk-ins in any order.
+  - **Walking time**: a parent's two SMP–SMA consultations with different
+    teachers need one slot free between them (08.00–08.10 booked → 08.10
+    shows "Too close", 08.20 is fine). Same teacher, SD, and admin bookings
+    are exempt.
 - **SD** (grades 1–6): there is no teacher list. Each SD class is one record,
   named after its **two homeroom teachers**, who sit together. Parents choose
   the class, then a time (15-minute slots from 08.00 to 12.00 by default).
@@ -181,7 +194,8 @@ the starting list from step 4). Delete the file from your computer too.
 
 ### 6. Before the day (from the Admin page, no code)
 
-1. **Event settings**: set the event date, and the first/last slot times and
+1. **Event settings**: set the event date (and SMP–SMA's second day, if
+   any), and the first/last slot times and
    slot length for SMP–SMA and for SD, and each level's transition pause
    and break if any.
    Booking can be opened and closed here or on the dashboard.

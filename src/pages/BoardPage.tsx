@@ -6,12 +6,13 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Clock, Coffee, LayoutGrid, MapPin, Search, Users } from 'lucide-react';
 import { BreakBodyCell, BreakHeadCell, breakColumn, inBreak } from '../components/BreakMarker';
+import { DayTabs, defaultDay } from '../components/DayTabs';
 import { Header } from '../components/Header';
 import { Card, PulseDot, Segmented, Skeleton, cx } from '../components/ui';
 import { useI18n } from '../lib/i18n';
 import { slotKey, useLive, useNow } from '../lib/live';
-import { breakOf, currentSlotIndex, scheduleFor, fmtDate, fmtTime, gridCurrentIndex, jakartaDate, levelGrid, slotStarts, slotState, teacherSchedule, type SlotState } from '../lib/time';
-import type { Level, Teacher } from '../lib/types';
+import { breakOf, currentSlotIndex, scheduleFor, fmtDate, fmtTime, gridCurrentIndex, jakartaDate, levelDates, levelGrid, onDay, slotStarts, slotState, teacherSchedule, type SlotState } from '../lib/time';
+import type { Level, Settings, Teacher } from '../lib/types';
 
 type View = 'grid' | 'rooms';
 
@@ -32,31 +33,37 @@ function CellMark({ state }: { state: SlotState }) {
 
 export default function BoardPage() {
   const { t, lang } = useI18n();
-  const { settings, teachers, loading } = useLive();
+  const { settings: all, teachers, loading } = useLive();
   const { now, simulated } = useNow(10_000);
   const [view, setView] = useState<View>(() => (window.innerWidth < 640 ? 'rooms' : 'grid'));
   const [query, setQuery] = useState('');
+  // SMP–SMA can run on two days: the board shows one day (today's, on the day).
+  const dates = all ? levelDates(all, 'smp_sma') : [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const day = picked && dates.includes(picked) ? picked : defaultDay(dates, jakartaDate(now));
+  const settings = useMemo(() => (all && day ? onDay(all, day) : null), [all, day]);
+  const runs = (level: Level) => Boolean(all && levelDates(all, level).includes(day));
 
   const visible = useMemo(
     () =>
       teachers
-        .filter((x) => x.available)
+        .filter((x) => x.available && runs(x.level))
         .filter((x) => !query || `${x.name} ${x.room ?? ''} ${x.subject ?? ''}`.toLowerCase().includes(query.toLowerCase()))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [teachers, query],
+    [teachers, query, all, day], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // One time grid per level: SD and SMP–SMA have different times and slot lengths.
   const sections = useMemo(
     () =>
       settings
-        ? LEVELS.map((level) => {
+        ? LEVELS.filter(runs).map((level) => {
             const list = visible.filter((x) => x.level === level);
             // Every slot start any class/teacher of this level has (lengths and counts can differ).
             return { level, ...levelGrid(settings, level, list), teachers: list };
           })
         : [],
-    [settings, visible],
+    [settings, visible], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const statusLabel = useStatusLabels();
@@ -90,6 +97,7 @@ export default function BoardPage() {
               </p>
             </div>
           </Card>
+          <DayTabs dates={dates} value={day} onChange={setPicked} className="w-full sm:w-auto" />
           <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
             <div className="relative min-w-40 flex-1 sm:flex-none">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -133,11 +141,11 @@ export default function BoardPage() {
             {sections
               .filter((x) => x.teachers.length)
               .map((x) => (
-                <GridSection key={x.level} title={t(x.level === 'sd' ? 'lvl_sd' : 'lvl_smp')} teachers={x.teachers} starts={x.starts} end={x.end} lengths={x.lengths} now={now} />
+                <GridSection key={x.level} settings={settings} title={t(x.level === 'sd' ? 'lvl_sd' : 'lvl_smp')} teachers={x.teachers} starts={x.starts} end={x.end} lengths={x.lengths} now={now} />
               ))}
           </div>
         ) : (
-          <RoomsView teachers={visible} now={now} />
+          <RoomsView settings={settings} teachers={visible} now={now} />
         )}
       </main>
     </div>
@@ -159,6 +167,7 @@ function useStatusLabels(): Record<SlotState, string> {
 
 /** One level's grid: teachers down, that level's slot times across. */
 function GridSection({
+  settings,
   title,
   teachers,
   starts,
@@ -166,6 +175,7 @@ function GridSection({
   lengths,
   now,
 }: {
+  settings: Settings | null;
   title: string;
   teachers: Teacher[];
   starts: number[];
@@ -174,7 +184,7 @@ function GridSection({
   now: number;
 }) {
   const { t } = useI18n();
-  const { slots, flashing, settings } = useLive();
+  const { slots, flashing } = useLive();
   const statusLabel = useStatusLabels();
   const scroller = useRef<HTMLDivElement>(null);
   const brk = settings && teachers.length ? breakOf(scheduleFor(settings, teachers[0].level)) : null; // one level per grid
@@ -276,9 +286,9 @@ function GridSection({
   );
 }
 
-function RoomsView({ teachers, now }: { teachers: Teacher[]; now: number }) {
+function RoomsView({ settings, teachers, now }: { settings: Settings | null; teachers: Teacher[]; now: number }) {
   const { t } = useI18n();
-  const { slots, flashing, settings } = useLive();
+  const { slots, flashing } = useLive();
   const rooms = useMemo(() => {
     const m = new Map<string, Teacher[]>();
     for (const x of teachers) m.set(x.room ?? '', [...(m.get(x.room ?? '') ?? []), x]);

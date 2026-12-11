@@ -28,9 +28,24 @@ export type Schedule = {
   breakEnd: string | null;
   pauseMinutes: number;
   slotCount?: number | null;
+  /** Every day this schedule runs (sorted); missing = eventDate only. Same times each day. */
+  dates?: string[];
 };
 
+/** The days a level runs: SD on the event date, SMP–SMA also on its second day. */
+export function levelDates(s: Settings, level: Level): string[] {
+  const second = level === 'smp_sma' && s.smpSecondDate && s.smpSecondDate !== s.eventDate ? [s.smpSecondDate] : [];
+  return [s.eventDate, ...second].sort();
+}
+
+/** Settings narrowed to one day (for per-day grids): every level runs on `date` only. */
+export const onDay = (s: Settings, date: string): Settings => ({ ...s, eventDate: date, smpSecondDate: null });
+
 export function scheduleFor(s: Settings, level: Level): Schedule {
+  return { ...levelDay(s, level), dates: levelDates(s, level) };
+}
+
+function levelDay(s: Settings, level: Level): Schedule {
   return level === 'sd'
     ? { eventDate: s.eventDate, dayStart: s.sdDayStart, dayEnd: s.sdDayEnd, slotMinutes: s.sdSlotMinutes, breakStart: s.sdBreakStart ?? null, breakEnd: s.sdBreakEnd ?? null, pauseMinutes: s.sdPauseMinutes ?? 0 }
     : { eventDate: s.eventDate, dayStart: s.dayStart, dayEnd: s.dayEnd, slotMinutes: s.slotMinutes, breakStart: s.breakStart ?? null, breakEnd: s.breakEnd ?? null, pauseMinutes: s.pauseMinutes ?? 0 };
@@ -132,10 +147,13 @@ export const minutesFor = (s: Settings, level: Level) => scheduleFor(s, level).s
 /** Do [a, a+aMin) and [b, b+bMin) overlap? Used for "one room at a time". */
 export const overlaps = (a: number, aMin: number, b: number, bMin: number) => a < b + bMin * MINUTE && b < a + aMin * MINUTE;
 
-/** All slot start times (epoch ms) for one level's or teacher's day, skipping the break. */
+/** All slot start times (epoch ms) for one level's or teacher's day(s), skipping the break. */
 export function slotStarts(s: Schedule): number[] {
-  const day = jakartaTime(s.eventDate, '00:00');
-  return slotMinuteList(toMin(s.dayStart), s.slotMinutes, toMin(s.dayEnd), s.slotCount ?? null, breakMinutes(s), s.pauseMinutes ?? 0).map((m) => day + m * MINUTE);
+  const list = slotMinuteList(toMin(s.dayStart), s.slotMinutes, toMin(s.dayEnd), s.slotCount ?? null, breakMinutes(s), s.pauseMinutes ?? 0);
+  return (s.dates ?? [s.eventDate]).flatMap((d) => {
+    const day = jakartaTime(d, '00:00');
+    return list.map((m) => day + m * MINUTE);
+  });
 }
 
 const timeFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -157,6 +175,13 @@ export function fmtDate(date: string, lang: Lang, opts: Intl.DateTimeFormatOptio
     ...opts,
   }).format(jakartaTime(date, '12:00'));
 }
+
+/** Short day label for day switches: "Fri 18 Dec" / "Jum 18 Des" */
+export const fmtDay = (date: string, lang: Lang) => fmtDate(date, lang, { weekday: 'short', month: 'short', year: undefined });
+
+/** One or more days: "Friday, 18 December & Saturday, 19 December 2026" */
+export const fmtDates = (dates: string[], lang: Lang) =>
+  dates.map((d, i) => fmtDate(d, lang, i < dates.length - 1 ? { year: undefined } : {})).join(' & ');
 
 /** Jakarta calendar date of an instant, "2026-10-17" */
 export const jakartaDate = (ms: number) =>
@@ -202,7 +227,8 @@ export function currentSlotIndex(starts: number[], minutes: number, now: number)
 
 /**
  * Optional clock override for rehearsals and demos: add ?now=09:12 to the URL
- * to see the board/teacher view as if it were 09.12 on the event day.
+ * to see the board/teacher view as if it were 09.12 on the first event day
+ * (or a full time, e.g. ?now=2026-12-19T09:12+07:00, for another day).
  */
 export function clockOverride(eventDate: string | undefined): number | null {
   if (typeof window === 'undefined' || !eventDate) return null;

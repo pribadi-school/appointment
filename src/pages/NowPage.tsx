@@ -15,7 +15,8 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useLive, useNow } from '../lib/live';
 import { classLabel } from '../lib/teachers';
-import { breakOf, fmtDate, scheduleFor, fmtRange, fmtTime, jakartaDate, jakartaTime, slotStarts, teacherSchedule } from '../lib/time';
+import { breakOf, fmtDate, scheduleFor, fmtRange, fmtTime, jakartaDate, jakartaTime, levelDates, onDay, slotStarts, teacherSchedule } from '../lib/time';
+import { defaultDay } from '../components/DayTabs';
 import { inBreak } from '../components/BreakMarker';
 import { type Booking, type Level, type Settings, type Teacher } from '../lib/types';
 
@@ -113,7 +114,11 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
   // Sample mode: the event is "today" and the clock starts at 09.05.
   const [openedAt] = useState(() => Date.now());
   const today = jakartaDate(clock.now);
-  const settings = useMemo(() => (dummy && liveSettings ? { ...liveSettings, eventDate: today } : liveSettings), [dummy, liveSettings, today]);
+  // One day: sample mode → today; else this level's day that is today (or the next one).
+  const settings = useMemo(
+    () => (liveSettings ? onDay(liveSettings, dummy ? today : defaultDay(levelDates(liveSettings, level), today)) : liveSettings),
+    [dummy, liveSettings, today, level],
+  );
   const now = dummy && settings ? jakartaTime(settings.eventDate, DUMMY_START) + (clock.now - openedAt) : clock.now;
   const simulated = dummy || clock.simulated;
   const [fetched, setFetched] = useState<Booking[] | null>(null);

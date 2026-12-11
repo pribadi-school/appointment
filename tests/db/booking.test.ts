@@ -21,7 +21,9 @@ const at = (hhmm: string) => Date.parse(`${eventDate}T${hhmm}:00+07:00`);
 /** Jakarta calendar date, `days` from today. */
 const jakartaDay = (days: number) => new Date(Date.now() + 7 * 3600_000 + days * 86_400_000).toISOString().slice(0, 10);
 
-function book(teacherId: string, slot: number, phone: string, child = 'Aisyah Putri', cls = '8B') {
+// Default class 9C has no homeroom teacher in the seed, so the homeroom-first rule doesn't apply
+// (it has its own tests below).
+function book(teacherId: string, slot: number, phone: string, child = 'Aisyah Putri', cls = '9C') {
   return db.api.book({ teacherId, slotStart: slot, parentName: 'Ibu Rina', childName: child, childClass: cls, phone, lang: 'en' });
 }
 
@@ -49,7 +51,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await q('DELETE FROM bookings');
   eventDate = jakartaDay(30);
-  await q('UPDATE settings SET booking_open = 1, event_date = ?, break_start = NULL, break_end = NULL, sd_break_start = NULL, sd_break_end = NULL, pause_minutes = 0, sd_pause_minutes = 0', [eventDate]);
+  await q('UPDATE settings SET booking_open = 1, event_date = ?, break_start = NULL, break_end = NULL, sd_break_start = NULL, sd_break_end = NULL, pause_minutes = 0, sd_pause_minutes = 0, smp_second_date = NULL', [eventDate]);
 });
 
 describe('double booking is impossible', () => {
@@ -100,7 +102,8 @@ describe('parent rules', () => {
     // Same phone, written differently, different teacher, same time.
     expect(await outcome(book(teacherB, at('09:20'), '+62 812 3456 7890'))).toBe('PARENT_BUSY');
     // A different time is fine.
-    expect(await outcome(book(teacherB, at('09:30'), '0812-3456-7890'))).toBe('OK');
+    // A different time, with a slot free to walk, is fine.
+    expect(await outcome(book(teacherB, at('09:40'), '0812-3456-7890'))).toBe('OK');
   });
 
   it('one slot per teacher per child', async () => {
@@ -168,9 +171,9 @@ describe('primary school (SD)', () => {
     // SD 08.30–08.45 …
     expect(await outcome(book(g1, at('08:30'), '081277777777', 'Adik', '1'))).toBe('OK');
     // … overlaps SMP 08.40–08.50 (different start time) → refused.
-    expect(await outcome(book(teacherA, at('08:40'), '081277777777', 'Kakak', '8B'))).toBe('PARENT_BUSY');
+    expect(await outcome(book(teacherA, at('08:40'), '081277777777', 'Kakak', '9C'))).toBe('PARENT_BUSY');
     // SMP 08.50 starts after the SD slot ends → fine.
-    expect(await outcome(book(teacherA, at('08:50'), '081277777777', 'Kakak', '8B'))).toBe('OK');
+    expect(await outcome(book(teacherA, at('08:50'), '081277777777', 'Kakak', '9C'))).toBe('OK');
   });
 
   it('a parent booking two overlapping slots at the same instant: exactly one succeeds (lock held)', async () => {
@@ -256,7 +259,7 @@ describe('primary school (SD)', () => {
     await book(g4, at('08:15'), '081211112222', 'Rafi', '4');
     const base: Settings = {
       eventDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
-      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0,
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0, smpSecondDate: null,
     };
     const save = (sdDayStart: string, sdSlotMinutes: number) => outcome(db.api.adminSaveSettings(token, { ...base, sdDayStart, sdSlotMinutes }));
     // 20-minute SD slots would put 08.15 off the grid → refused, nothing changes.
@@ -394,13 +397,101 @@ describe('transition pause', () => {
   });
 });
 
+describe('SMP–SMA: two days, walking time, homeroom first', () => {
+  /** The day before the event date (SMP–SMA's second day in these tests). */
+  const dayBefore = () => new Date(Date.parse(eventDate + 'T00:00:00Z') - 86_400_000).toISOString().slice(0, 10);
+  const onDay = (date: string, hhmm: string) => Date.parse(`${date}T${hhmm}:00+07:00`);
+
+  it('SMP–SMA books on both days, SD on the event date only; a bad second day is refused', async () => {
+    const token = await adminToken();
+    const s = await db.api.getSettings();
+    expect(s.smpSecondDate).toBeNull();
+    expect(await outcome(book(teacherA, onDay(dayBefore(), '09:00'), '081288800001'))).toBe('INVALID_SLOT');
+    await db.api.adminSaveSettings(token, { ...s, smpSecondDate: dayBefore() });
+    expect((await db.api.getSettings()).smpSecondDate).toBe(dayBefore());
+    expect(await outcome(book(teacherA, onDay(dayBefore(), '09:00'), '081288800001'))).toBe('OK');
+    expect(await outcome(book(teacherA, at('09:00'), '081288800002', 'Dua'))).toBe('OK');
+    const g1 = await sdTeacher(1);
+    expect(await outcome(book(g1, onDay(dayBefore(), '09:00'), '081288800003', 'Satu', '1'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(g1, at('09:00'), '081288800003', 'Satu', '1'))).toBe('OK');
+    for (const bad of [eventDate, '2026-13-01', 'tomorrow'])
+      expect(await outcome(db.api.adminSaveSettings(token, { ...s, smpSecondDate: bad }))).toBe('INVALID_INPUT');
+  });
+
+  it('bookings move with their day; removing a day that has bookings is refused', async () => {
+    const token = await adminToken();
+    const s = { ...(await db.api.getSettings()), smpSecondDate: dayBefore() };
+    await db.api.adminSaveSettings(token, s);
+    await book(teacherA, onDay(dayBefore(), '09:00'), '081288800011');
+    await book(teacherA, at('09:00'), '081288800012', 'Dua');
+    expect(await outcome(db.api.adminSaveSettings(token, { ...s, smpSecondDate: null }))).toBe('SCHEDULE_CONFLICT');
+    // Swap the two days: each booking follows its own day.
+    await db.api.adminSaveSettings(token, { ...s, eventDate: dayBefore(), smpSecondDate: eventDate });
+    const starts = (await db.api.getSlots()).map((x) => x.slotStart).sort();
+    expect(starts).toEqual([onDay(dayBefore(), '09:00'), at('09:00')]);
+    const rows = await q<{ child_name: string; d: string }>(`SELECT child_name, DATE_FORMAT(slot_start + INTERVAL 7 HOUR, '%Y-%m-%d') d FROM bookings ORDER BY child_name`);
+    expect(rows).toEqual([{ child_name: 'Aisyah Putri', d: eventDate }, { child_name: 'Dua', d: dayBefore() }]);
+  });
+
+  it('a parent needs a slot free between two SMP–SMA teachers; same teacher, SD or the admin need not', async () => {
+    const token = await adminToken();
+    await book(teacherA, at('08:40'), '081288800021'); // 08.40–08.50
+    expect(await outcome(book(teacherB, at('08:50'), '081288800021'))).toBe('PARENT_TOO_CLOSE'); // right after
+    expect(await outcome(book(teacherB, at('08:30'), '081288800021'))).toBe('PARENT_TOO_CLOSE'); // right before
+    expect(await outcome(book(teacherA, at('08:30'), '081288800021', 'Adik'))).toBe('OK'); // sibling, same room
+    expect(await outcome(book(teacherB, at('09:00'), '081288800021'))).toBe('OK'); // 08.50 stays free
+    const g1 = await sdTeacher(1);
+    expect(await outcome(book(g1, at('09:15'), '081288800021', 'Kecil', '1'))).toBe('OK'); // SD 5 min after: no walking rule
+    const p = await db.api.adminBook(token, { teacherId: teacherB, slotStart: at('10:10'), parentName: 'Ibu', childName: 'Tiga', childClass: '9C', phone: '081288800021', lang: 'en' });
+    expect(p.code).toBeTruthy();
+    expect(await outcome(db.api.adminBook(token, { teacherId: teacherA, slotStart: at('10:00'), parentName: 'Ibu', childName: 'Empat', childClass: '9C', phone: '081288800021', lang: 'en' }))).toBe('OK');
+  });
+
+  it('with a transition pause, the next free time is one slot later', async () => {
+    const token = await adminToken();
+    await db.api.adminSaveSettings(token, { ...(await db.api.getSettings()), pauseMinutes: 2 }); // 08.30, 08.42, 08.54…
+    await book(teacherA, at('08:30'), '081288800031');
+    expect(await outcome(book(teacherB, at('08:42'), '081288800031'))).toBe('PARENT_TOO_CLOSE');
+    expect(await outcome(book(teacherB, at('08:54'), '081288800031'))).toBe('OK');
+  });
+
+  it('homeroom (Student Led Conference) first, per child; its cancel waits for the others', async () => {
+    // 10A's homeroom teacher is teacherA; teacherB is another SMP–SMA teacher.
+    expect((await teacherById(teacherA)).homeroomClass).toBe('10A');
+    expect(await outcome(book(teacherB, at('09:00'), '081288800041', 'Raka', '10A'))).toBe('HOMEROOM_FIRST');
+    const slc = await book(teacherA, at('10:00'), '081288800041', 'Raka', '10A');
+    expect(await outcome(book(teacherB, at('09:00'), '081288800041', 'Raka', '10A'))).toBe('OK'); // earlier time is fine
+    // A sibling in 10A needs their own SLC first.
+    expect(await outcome(book(teacherB, at('11:00'), '081288800041', 'Salma', '10A'))).toBe('HOMEROOM_FIRST');
+    // Admin walk-ins may go in any order.
+    const token = await adminToken();
+    expect(await outcome(db.api.adminBook(token, { teacherId: teacherB, slotStart: at('11:30'), parentName: 'Ibu', childName: 'Yusuf', childClass: '10A', phone: '081288800042', lang: 'en' }))).toBe('OK');
+    // The SLC can't be cancelled while Raka has another SMP–SMA booking; after that it can.
+    expect(await outcome(db.api.parentCancel(slc.id, '081288800041', 'Raka'))).toBe('CANCEL_OTHERS_FIRST');
+    const other = (await db.api.parentBookings('081288800041', 'Raka')).find((b) => b.teacherId === teacherB)!;
+    await db.api.parentCancel(other.id, '081288800041', 'Raka');
+    expect(await outcome(db.api.parentCancel(slc.id, '081288800041', 'Raka'))).toBe('OK');
+  });
+
+  it('a class whose homeroom teacher is unavailable books in any order', async () => {
+    const token = await adminToken();
+    const a = await teacherById(teacherA);
+    await db.api.adminSaveTeacher(token, { ...a, available: false });
+    try {
+      expect(await outcome(book(teacherB, at('09:00'), '081288800051', 'Raka', '10A'))).toBe('OK');
+    } finally {
+      await db.api.adminSaveTeacher(token, { ...a, available: true });
+    }
+  });
+});
+
 describe('privacy: the public sees no names or phone numbers', () => {
   it('the public slot list shows only taken/done and a class + initial', async () => {
     await book(teacherA, at('09:00'), '081234567890', 'Aisyah Putri');
     const r = await db.api.getSlots();
     expect(r).toHaveLength(1);
     expect(Object.keys(r[0]).sort()).toEqual(['label', 'slotStart', 'status', 'teacherId']);
-    expect(r[0]).toMatchObject({ status: 'taken', label: '8B – A.' });
+    expect(r[0]).toMatchObject({ status: 'taken', label: '9C – A.' });
   });
 
   it('"busy slots" lookup by phone returns times only — no names', async () => {
@@ -575,7 +666,7 @@ describe('teacher and admin sessions', () => {
     const newDate = new Date(Date.parse(eventDate) + 7 * 86_400_000).toISOString().slice(0, 10);
     const s: Settings = {
       eventDate: newDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
-      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0,
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0, smpSecondDate: null,
     };
     await db.api.adminSaveSettings(token, s);
     expect((await db.api.getSlots())[0].slotStart).toBe(Date.parse(`${newDate}T12:20:00+07:00`));
@@ -592,7 +683,7 @@ describe('teacher and admin sessions', () => {
     const b = await book(teacherB, at('09:00'), '081234567890').catch((e) => e.message);
     expect(b).toBe('BOOKING_CLOSED');
     await q('UPDATE settings SET booking_open = 1');
-    const p = await book(teacherB, at('09:10'), '081234567890', 'Dodi', '8A');
+    const p = await book(teacherB, at('09:10'), '081234567890', 'Dodi', '9C');
 
     expect(await outcome(db.api.adminBlock(token, teacherA, at('09:00'), 'Break'))).toBe('SLOT_TAKEN');
     expect(await outcome(db.api.adminBlock(token, teacherA, at('09:05'), 'Break'))).toBe('INVALID_SLOT');

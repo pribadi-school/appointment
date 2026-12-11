@@ -1,19 +1,23 @@
-/** Step 2: homeroom teacher first, then teachers of the child's grade by subject, then leadership. */
+/**
+ * Step 2: homeroom teacher first, then teachers of the child's grade by subject, then leadership.
+ * The homeroom teacher (Student Led Conference) must be booked before any other teacher.
+ */
 import { useMemo, useState } from 'react';
-import { Check, ChevronRight, MapPin, Search, X } from 'lucide-react';
+import { Check, ChevronRight, Lock, MapPin, Search, X } from 'lucide-react';
 import { StickyBar } from '../../components/Header';
-import { Avatar, Skeleton, StatusPill, cx } from '../../components/ui';
+import { Avatar, Notice, Skeleton, StatusPill, cx } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { useAvailableCounts } from '../../lib/slots';
 import { groupTeachers, initials } from '../../lib/teachers';
-import { fmtTime } from '../../lib/time';
+import { homeroomIds } from '../../lib/rules';
+import { fmtDay, fmtTime, jakartaDate, levelDates } from '../../lib/time';
 import type { Teacher } from '../../lib/types';
 import type { Flow } from '../BookPage';
 
 export function TeacherStep({ flow }: { flow: Flow }) {
-  const { t } = useI18n();
-  const { teachers, loading } = useLive();
+  const { t, lang } = useI18n();
+  const { teachers, settings, loading } = useLive();
   const counts = useAvailableCounts();
   const [query, setQuery] = useState('');
   const groups = useMemo(() => groupTeachers(teachers, flow.details.childClass, query, t), [teachers, flow.details.childClass, query, t]);
@@ -21,7 +25,17 @@ export function TeacherStep({ flow }: { flow: Flow }) {
   // Teachers this child already has a booking with → "Booked · 09.10"
   const bookedWith = useMemo(() => new Map(flow.busy.filter((b) => b.sameChild).map((b) => [b.teacherId, b.slotStart])), [flow.busy]);
 
+  const multiDay = settings ? levelDates(settings, flow.level).length > 1 : false;
+  const bookedLabel = (ms: number) => (multiDay ? `${fmtDay(jakartaDate(ms), lang)} · ` : '') + fmtTime(ms);
+
+  // Student Led Conference first: until this child has the homeroom teacher, other teachers are locked.
+  const slcIds = useMemo(() => homeroomIds(teachers, flow.details.childClass), [teachers, flow.details.childClass]);
+  const slcPending = slcIds.length > 0 && !slcIds.some((id) => bookedWith.has(id));
+  const slcTeacher = teachers.find((x) => slcIds.includes(x.id));
+  const locked = (teacher: Teacher) => slcPending && !slcIds.includes(teacher.id);
+
   const choose = (teacher: Teacher) => {
+    if (locked(teacher)) return;
     if (flow.teacherId !== teacher.id) flow.setSlotStart(null);
     flow.setTeacherId(teacher.id);
     flow.go('time');
@@ -41,6 +55,15 @@ export function TeacherStep({ flow }: { flow: Flow }) {
           {t('edit')}
         </button>
       </div>
+
+      {slcPending && slcTeacher && (
+        <div className="mb-4">
+          <Notice tone="info">
+            <span className="block font-semibold">{t('slc_title')}</span>
+            {t('slc_first', { teacher: slcTeacher.name })}
+          </Notice>
+        </div>
+      )}
 
       <div className="relative mb-6">
         <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -86,12 +109,18 @@ export function TeacherStep({ flow }: { flow: Flow }) {
                   {g.teachers.map((teacher) => {
                     const left = counts.get(teacher.id) ?? 0;
                     const booked = bookedWith.get(teacher.id);
+                    const isLocked = locked(teacher);
+                    const isSlc = slcIds.includes(teacher.id);
                     return (
                       <li key={teacher.id}>
                         <button
                           type="button"
                           onClick={() => choose(teacher)}
-                          className="flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-surface-page active:bg-surface-muted"
+                          aria-disabled={isLocked || undefined}
+                          className={cx(
+                            'flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors duration-150',
+                            isLocked ? 'cursor-not-allowed opacity-60' : 'hover:bg-surface-page active:bg-surface-muted',
+                          )}
                         >
                           <Avatar text={initials(teacher.name)} muted={left === 0 && booked === undefined} />
                           <span className="min-w-0 flex-1">
@@ -119,11 +148,21 @@ export function TeacherStep({ flow }: { flow: Flow }) {
                                   ))}
                               </span>
                             )}
+                            {isSlc && (
+                              <span className="mt-2 flex">
+                                <span className="inline-flex items-center rounded-sm bg-action-tint px-2 py-0.5 text-xs font-semibold text-action">{t('slc_badge')}</span>
+                              </span>
+                            )}
                             <span className="mt-2 block">
-                              {booked !== undefined ? (
+                              {isLocked ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+                                  <Lock className="size-3.5" aria-hidden />
+                                  {t('slc_locked')}
+                                </span>
+                              ) : booked !== undefined ? (
                                 <span className="inline-flex items-center gap-1 rounded-sm bg-action-tint px-2 py-0.5 text-xs font-semibold text-action">
                                   <Check className="size-3.5" aria-hidden />
-                                  {t('t_bookedAt', { time: fmtTime(booked) })}
+                                  {t('t_bookedAt', { time: bookedLabel(booked) })}
                                 </span>
                               ) : left === 0 ? (
                                 <StatusPill status="taken" label={t('t_full')} />
@@ -132,7 +171,11 @@ export function TeacherStep({ flow }: { flow: Flow }) {
                               )}
                             </span>
                           </span>
-                          <ChevronRight className="mt-3 size-5 shrink-0 text-muted-foreground" aria-hidden />
+                          {isLocked ? (
+                            <Lock className="mt-3 size-5 shrink-0 text-muted-foreground" aria-hidden />
+                          ) : (
+                            <ChevronRight className="mt-3 size-5 shrink-0 text-muted-foreground" aria-hidden />
+                          )}
                         </button>
                       </li>
                     );

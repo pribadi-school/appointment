@@ -11,7 +11,8 @@
  */
 import { parseSeed } from '../../data/seedTeachers';
 import { childKey, firstNameKey, normalizePhone } from '../phone';
-import { demoEventDate, jakartaTime, overlaps, slotStarts, teacherMinutes, teacherSchedule } from '../time';
+import { homeroomIds, needsHomeroomFirst, parentClash } from '../rules';
+import { demoEventDate, jakartaDate, jakartaTime, slotStarts, teacherMinutes, teacherSchedule } from '../time';
 import { AppError, classesFor, levelOfClass, type Booking, type Settings, type Teacher } from '../types';
 import { KEYS, load, save } from '../storage';
 import type { Api, BookInput, LiveTopic } from './api';
@@ -44,7 +45,10 @@ function freshDb(): Db {
     eventDate: demoEventDate(), dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
     sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null,
     sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0,
+    smpSecondDate: null,
   };
+  // SMP–SMA also runs the day before (like Fri 18 + Sat 19 Dec).
+  settings.smpSecondDate = jakartaDate(jakartaTime(settings.eventDate, '12:00') - 86_400_000);
   const db: Db = { settings, teachers, bookings: [], sessions: [] };
   // Pre-fill some bookings so the board looks like a real morning.
   if (!isTest) {
@@ -87,7 +91,7 @@ function demoBooking(teacher: Teacher, slotStart: number, child: string, n: numb
 function read(): Db {
   const db = load<Db | null>(KEYS.demoDb, null);
   // Older saved demo data has no pause settings yet: no pause.
-  if (db) return { ...db, settings: { ...db.settings, pauseMinutes: db.settings.pauseMinutes ?? 0, sdPauseMinutes: db.settings.sdPauseMinutes ?? 0 } };
+  if (db) return { ...db, settings: { ...db.settings, pauseMinutes: db.settings.pauseMinutes ?? 0, sdPauseMinutes: db.settings.sdPauseMinutes ?? 0, smpSecondDate: db.settings.smpSecondDate ?? null } };
   const fresh = freshDb();
   save(KEYS.demoDb, fresh);
   return fresh;
@@ -107,14 +111,15 @@ function isValidSlot(db: Db, slot: number, teacher: Teacher | undefined) {
   return Boolean(teacher) && slotStarts(teacherSchedule(db.settings, teacher!)).includes(slot);
 }
 
-/** Same as private.parent_overlaps(): any overlap counts (slot lengths differ by level and class). */
-function parentBusy(db: Db, phone: string, slot: number, minutes: number, excludeId?: string) {
+/** Same rule as the server (src/lib/rules.ts): overlap anywhere; parents also keep SMP–SMA walking time. */
+function checkParentClash(db: Db, phone: string, slot: number, teacher: Teacher, walkGap: boolean, excludeId?: string) {
   const byId = new Map(db.teachers.map((t) => [t.id, t]));
-  return db.bookings.some(
-    (b) =>
-      b.kind === 'booking' && b.phone === phone && b.id !== excludeId &&
-      overlaps(b.slotStart, teacherMinutes(db.settings, byId.get(b.teacherId)), slot, minutes),
-  );
+  const held = db.bookings
+    .filter((b) => b.kind === 'booking' && b.phone === phone && b.id !== excludeId)
+    .map((b) => ({ start: b.slotStart, minutes: teacherMinutes(db.settings, byId.get(b.teacherId)), level: byId.get(b.teacherId)?.level ?? 'smp_sma', teacherId: b.teacherId }));
+  const clash = parentClash(slot, teacherMinutes(db.settings, teacher), teacher.level, teacher.id, held, walkGap);
+  if (clash === 'busy') throw new AppError('PARENT_BUSY');
+  if (clash === 'tooClose') throw new AppError('PARENT_TOO_CLOSE');
 }
 
 function session(db: Db, token: string, role: 'admin' | 'teacher') {
@@ -139,7 +144,11 @@ function insertBooking(db: Db, i: BookInput, by: 'parent' | 'admin'): Booking {
   if (!teacher) throw new AppError('TEACHER_UNAVAILABLE');
   if (levelOfClass(i.childClass) !== teacher.level) throw new AppError('INVALID_INPUT');
   if (!isValidSlot(db, i.slotStart, teacher)) throw new AppError('INVALID_SLOT');
-  if (phone && parentBusy(db, phone, i.slotStart, teacherMinutes(db.settings, teacher))) throw new AppError('PARENT_BUSY');
+  if (phone) checkParentClash(db, phone, i.slotStart, teacher, by === 'parent');
+  if (by === 'parent' && phone && teacher.level === 'smp_sma') {
+    const booked = db.bookings.filter((b) => b.kind === 'booking' && b.phone === phone && childKey(b.childName ?? '') === childKey(childName)).map((b) => b.teacherId);
+    if (needsHomeroomFirst(db.teachers, i.childClass, teacher.id, booked)) throw new AppError('HOMEROOM_FIRST');
+  }
   if (db.bookings.some((b) => b.teacherId === i.teacherId && b.slotStart === i.slotStart)) throw new AppError('SLOT_TAKEN');
   if (phone) {
     const mine = db.bookings.filter((b) => b.kind === 'booking' && b.phone === phone);
@@ -263,6 +272,12 @@ export function createDemoApi(): Api {
       const b = list.find((x) => x.id === id);
       if (!b) throw new AppError('NOT_FOUND');
       if (b.status !== 'booked' || b.slotStart <= Date.now()) throw new AppError('CANNOT_CANCEL');
+      // The Student Led Conference goes last: not while this child has other SMP–SMA bookings.
+      if (homeroomIds(db.teachers, b.childClass ?? '').includes(b.teacherId)) {
+        const smp = new Set(db.teachers.filter((t) => t.level === 'smp_sma').map((t) => t.id));
+        const key = childKey(b.childName ?? '');
+        if (list.some((x) => x.id !== b.id && smp.has(x.teacherId) && childKey(x.childName ?? '') === key)) throw new AppError('CANCEL_OTHERS_FIRST');
+      }
       db.bookings = db.bookings.filter((x) => x.id !== id);
       write(db, 'slots');
     },
@@ -358,8 +373,7 @@ export function createDemoApi(): Api {
       if (!b || !teacher) throw new AppError('NOT_FOUND');
       if (!isValidSlot(db, slotStart, teacher)) throw new AppError('INVALID_SLOT');
       if (b.kind === 'booking' && levelOfClass(b.childClass ?? '') !== teacher.level) throw new AppError('INVALID_INPUT');
-      if (b.kind === 'booking' && b.phone && parentBusy(db, b.phone, slotStart, teacherMinutes(db.settings, teacher), b.id))
-        throw new AppError('PARENT_BUSY');
+      if (b.kind === 'booking' && b.phone) checkParentClash(db, b.phone, slotStart, teacher, false, b.id);
       if (db.bookings.some((x) => x.id !== id && x.teacherId === teacherId && x.slotStart === slotStart)) throw new AppError('SLOT_TAKEN');
       b.teacherId = teacherId;
       b.slotStart = slotStart;
@@ -478,9 +492,19 @@ export function createDemoApi(): Api {
       };
       const [breakStart, breakEnd] = pair(s.breakStart, s.breakEnd);
       const [sdBreakStart, sdBreakEnd] = pair(s.sdBreakStart, s.sdBreakEnd);
-      s = { ...s, breakStart, breakEnd, sdBreakStart, sdBreakEnd };
-      const shift = jakartaTime(s.eventDate, '00:00') - jakartaTime(db.settings.eventDate, '00:00');
-      const next = { ...db, settings: s, bookings: db.bookings.map((b) => ({ ...b, slotStart: b.slotStart + shift })) };
+      const second = s.smpSecondDate?.trim() || null;
+      if (second && (!/^\d{4}-\d{2}-\d{2}$/.test(second) || second === s.eventDate)) throw new AppError('INVALID_INPUT');
+      s = { ...s, breakStart, breakEnd, sdBreakStart, sdBreakEnd, smpSecondDate: second };
+      // Bookings move with their day: old event date → new, old second day → new second day.
+      const old = db.settings;
+      const moves = new Map([[old.eventDate, s.eventDate]]);
+      if (old.smpSecondDate && second) moves.set(old.smpSecondDate, second);
+      const move = (ms: number) => {
+        const day = jakartaDate(ms);
+        const to = moves.get(day);
+        return to ? ms + jakartaTime(to, '00:00') - jakartaTime(day, '00:00') : ms;
+      };
+      const next = { ...db, settings: s, bookings: db.bookings.map((b) => ({ ...b, slotStart: move(b.slotStart) })) };
       if (next.bookings.some((b) => !isValidSlot(next, b.slotStart, db.teachers.find((t) => t.id === b.teacherId))))
         throw new AppError('SCHEDULE_CONFLICT');
       write(next, 'settings');

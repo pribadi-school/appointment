@@ -9,7 +9,7 @@ import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { normalizePhone } from '../../lib/phone';
 import { classLabel } from '../../lib/teachers';
-import { fmtDate, scheduleFor, teacherSchedule } from '../../lib/time';
+import { fmtDates, levelDates, scheduleFor, teacherSchedule } from '../../lib/time';
 import { classesFor, type ParentDetails } from '../../lib/types';
 import type { Flow } from '../BookPage';
 
@@ -75,7 +75,7 @@ export function DetailsStep({ flow }: { flow: Flow }) {
         <Card className="mb-5 divide-y divide-border-strong">
           <p className="flex items-center gap-3 px-4 py-3 text-base font-semibold text-foreground">
             <CalendarDays className="size-5 shrink-0 text-action" aria-hidden />
-            {fmtDate(settings.eventDate, lang)}
+            {fmtDates(levelDates(settings, flow.level), lang)}
           </p>
           <p className="flex items-center gap-3 px-4 py-3 text-base text-foreground tabular-nums">
             <Clock className="size-5 shrink-0 text-action" aria-hidden />

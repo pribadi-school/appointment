@@ -26,7 +26,8 @@ export function SettingsTab() {
 
   // Each level's break: both empty, or both set with start < end.
   const breakOk = breakValid(f.breakStart, f.breakEnd) && breakValid(f.sdBreakStart, f.sdBreakEnd);
-  const valid = f.dayStart < f.dayEnd && f.sdDayStart < f.sdDayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) && breakOk;
+  const secondOk = !f.smpSecondDate || (/^\d{4}-\d{2}-\d{2}$/.test(f.smpSecondDate) && f.smpSecondDate !== f.eventDate);
+  const valid = f.dayStart < f.dayEnd && f.sdDayStart < f.sdDayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) && breakOk && secondOk;
   const changed = JSON.stringify(f) !== JSON.stringify(settings);
 
   return (
@@ -82,15 +83,35 @@ const breakValid = (a: string | null | undefined, b: string | null | undefined) 
 
 /** Start, end and slot length for one level, its optional break, and a preview of the resulting slots. */
 function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: Settings) => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const keys = level === 'sd' ? (['sdDayStart', 'sdDayEnd', 'sdSlotMinutes'] as const) : (['dayStart', 'dayEnd', 'slotMinutes'] as const);
   const pauseKey = level === 'sd' ? 'sdPauseMinutes' : 'pauseMinutes';
   const brkKeys = level === 'sd' ? (['sdBreakStart', 'sdBreakEnd'] as const) : (['breakStart', 'breakEnd'] as const);
   const sch = scheduleFor(f, level);
-  const starts = sch.dayStart < sch.dayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) ? slotStarts(sch) : [];
+  const starts = sch.dayStart < sch.dayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) ? slotStarts({ ...sch, dates: undefined }) : []; // one day's slots
   return (
     <fieldset className="space-y-4 rounded-md border border-border p-4">
       <legend className="px-1 text-sm font-bold text-foreground">{t(level === 'sd' ? 'a_s_sdTitle' : 'a_s_smpTitle')}</legend>
+      {level === 'smp_sma' && (
+        <div className="space-y-2 border-b border-border pb-4">
+          <Field
+            label={t('a_s_second')}
+            type="date"
+            value={f.smpSecondDate ?? ''}
+            onChange={(e) => setF({ ...f, smpSecondDate: e.target.value || null })}
+            hint={t('a_s_secondNote')}
+          />
+          {f.smpSecondDate && /^\d{4}-\d{2}-\d{2}$/.test(f.smpSecondDate) && f.smpSecondDate !== f.eventDate && (
+            <p className="text-sm font-semibold text-foreground">{fmtDate(f.smpSecondDate, lang)}</p>
+          )}
+          {f.smpSecondDate === f.eventDate && <FieldError>{t('a_s_secondSame')}</FieldError>}
+          {f.smpSecondDate && (
+            <Button variant="ghost" size="sm" onClick={() => setF({ ...f, smpSecondDate: null })}>
+              {t('a_s_secondClear')}
+            </Button>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-4">
         <Field label={t('a_s_start')} type="time" step={300} value={sch.dayStart} onChange={(e) => setF({ ...f, [keys[0]]: e.target.value })} />
         <Field label={t('a_s_end')} type="time" step={300} value={sch.dayEnd} onChange={(e) => setF({ ...f, [keys[1]]: e.target.value })} />

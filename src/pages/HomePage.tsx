@@ -8,7 +8,7 @@ import { Header } from '../components/Header';
 import { Notice, Skeleton, buttonClass } from '../components/ui';
 import { useI18n, type MessageKey } from '../lib/i18n';
 import { useLive } from '../lib/live';
-import { fmtDate } from '../lib/time';
+import { fmtDates, levelDates } from '../lib/time';
 import type { Level } from '../lib/types';
 
 const LEVELS: { level: Level; to: string; title: MessageKey; icon: typeof School }[] = [
@@ -30,9 +30,10 @@ export function HomePage() {
         {loading || !settings ? (
           <Skeleton className="mt-4 h-11 rounded-md" />
         ) : (
-          <p className="mt-4 flex min-h-11 items-center gap-3 rounded-md border border-border-strong bg-surface px-4 text-base font-semibold text-foreground">
+          <p className="mt-4 flex min-h-11 items-center gap-3 rounded-md border border-border-strong bg-surface px-4 py-2 text-base font-semibold text-foreground">
             <CalendarDays className="size-5 shrink-0 text-action" aria-hidden />
-            {fmtDate(settings.eventDate, lang)}
+            {/* Every event day (SMP–SMA's second day included) */}
+            {fmtDates(levelDates(settings, 'smp_sma'), lang)}
           </p>
         )}
 

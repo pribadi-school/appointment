@@ -8,7 +8,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type LiveTopic } from './api';
-import { clockOverride } from './time';
+import { clockOverride, levelDates } from './time';
 import type { PublicSlot, Settings, Teacher } from './types';
 
 export const slotKey = (teacherId: string, slotStart: number) => `${teacherId}|${slotStart}`;
@@ -133,7 +133,8 @@ export function useLive() {
 /** Current time, ticking every `everyMs`. Honors the ?now=09:12 override. */
 export function useNow(everyMs = 15_000) {
   const { settings } = useLive();
-  const override = clockOverride(settings?.eventDate);
+  // ?now=09:12 is on the first event day (SMP–SMA's second day can come first).
+  const override = clockOverride(settings ? levelDates(settings, 'smp_sma')[0] : undefined);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), everyMs);

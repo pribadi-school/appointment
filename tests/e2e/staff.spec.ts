@@ -28,7 +28,9 @@ test('admin: book a walk-in, block a break, export, edit a teacher, change setti
 
   // Move the walk-in to 08.40.
   await page.getByRole('button', { name: /^Yusri Ramadhan 08\.30: Fajar 8B$/ }).click();
-  await page.getByRole('dialog').getByLabel('Time').selectOption({ label: '08.40' });
+  // SMP–SMA runs on two days; the dashboard shows the first, so the times carry it.
+  const firstDay = await page.getByRole('group', { name: 'Day' }).getByRole('button').first().textContent();
+  await page.getByRole('dialog').getByLabel('Time').selectOption({ label: `${firstDay} · 08.40` });
   await page.getByRole('dialog').getByRole('button', { name: 'Move booking' }).click();
   await expect(page.getByRole('button', { name: /^Yusri Ramadhan 08\.40: Fajar 8B$/ })).toBeVisible();
 
@@ -161,7 +163,7 @@ test('live dashboard: public, no sign-in; shows the consultation in progress wit
   await parent.getByLabel('WhatsApp number').fill('0816 1234 5678');
   await parent.getByRole('button', { name: 'Continue' }).click();
   await parent.getByRole('button', { name: /Yusri Ramadhan/ }).first().click();
-  await parent.getByRole('button', { name: /^Continue · 08\.30$/ }).click();
+  await parent.getByRole('button', { name: /^Continue · .+ · 08\.30$/ }).click();
   await parent.getByRole('button', { name: 'Book now' }).click();
   const code = (await parent.getByTestId('booking-code').textContent())!.trim();
 

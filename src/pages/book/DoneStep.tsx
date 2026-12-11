@@ -8,7 +8,7 @@ import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { normalizePhone } from '../../lib/phone';
 import { classLabel } from '../../lib/teachers';
-import { fmtTime } from '../../lib/time';
+import { fmtDay, fmtTime, jakartaDate, levelDates } from '../../lib/time';
 import { scheduleMessage, waLink } from '../../lib/whatsapp';
 import type { Flow } from '../BookPage';
 
@@ -40,13 +40,15 @@ export function DoneStep({ flow }: { flow: Flow }) {
   }, [flow.details, lang, teachers, settings]);
 
   if (!teacher || !slot || !flow.result) return null;
+  // SMP–SMA runs on two days: say which.
+  const day = settings && levelDates(settings, teacher.level).length > 1 ? fmtDay(jakartaDate(slot), lang) : null;
 
   return (
     <div className="pt-4 text-center">
       <SuccessMark />
       <h1 className="mt-4 text-2xl font-bold">{t('done_title')}</h1>
       <p className="mx-auto mt-2 max-w-sm text-base text-muted-foreground" role="status">
-        {t('done_sub', { time: fmtTime(slot), room: teacher.room ?? t('roomTbc') })}
+        {t('done_sub', { time: (day ? `${day} · ` : '') + fmtTime(slot), room: teacher.room ?? t('roomTbc') })}
       </p>
 
       <Card className="mx-auto mt-6 max-w-sm p-4 text-left">
@@ -62,7 +64,10 @@ export function DoneStep({ flow }: { flow: Flow }) {
               {flow.result.code}
             </p>
           </div>
-          <p className="text-2xl font-bold text-action tabular-nums">{fmtTime(slot)}</p>
+          <div className="text-right">
+            {day && <p className="text-sm font-semibold text-muted-foreground">{day}</p>}
+            <p className="text-2xl font-bold text-action tabular-nums">{fmtTime(slot)}</p>
+          </div>
         </div>
       </Card>
 

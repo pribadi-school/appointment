@@ -16,7 +16,7 @@ import { useLive, useNow } from '../lib/live';
 import { normalizePhone } from '../lib/phone';
 import { KEYS, load, save } from '../lib/storage';
 import { avatarText, classLabel } from '../lib/teachers';
-import { fmtDate, fmtRange, slotState, teacherMinutes } from '../lib/time';
+import { fmtDates, fmtDay, fmtRange, jakartaDate, slotState, teacherMinutes } from '../lib/time';
 import { errorCode, type Booking, type ErrorCode, type ParentDetails } from '../lib/types';
 import { scheduleMessage, waLink } from '../lib/whatsapp';
 
@@ -152,7 +152,7 @@ export function MySchedulePage() {
         {query && list && list.length > 0 && settings && (
           <>
             <p className="mt-1 text-base text-muted-foreground">
-              {t('my_count', { n: list.length, date: fmtDate(settings.eventDate, lang, { weekday: undefined }) })}
+              {t('my_count', { n: list.length, date: fmtDates([...new Set(list.map((b) => jakartaDate(b.slotStart)))].sort(), lang) })}
             </p>
             <ol className="mt-5 space-y-3">
               {list.map((b) => {
@@ -163,6 +163,9 @@ export function MySchedulePage() {
                   <Card as="li" key={b.id} className="p-4 animate-step-in">
                     <div className="flex items-start gap-3">
                       <div className="w-[68px] shrink-0">
+                        {new Set(list.map((b) => jakartaDate(b.slotStart))).size > 1 && (
+                          <p className="text-xs font-semibold text-muted-foreground">{fmtDay(jakartaDate(b.slotStart), lang)}</p>
+                        )}
                         <p className="text-xl leading-tight font-extrabold text-action tabular-nums">{fmtRange(b.slotStart, minutesOf(b)).split(' – ')[0]}</p>
                         <p className="text-xs text-muted-foreground tabular-nums">– {fmtRange(b.slotStart, minutesOf(b)).split(' – ')[1]}</p>
                       </div>

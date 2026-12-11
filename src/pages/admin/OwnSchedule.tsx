@@ -41,7 +41,7 @@ export function OwnScheduleFields({ settings, value, onChange }: { settings: Set
         inputMode="numeric"
         min={1}
         max={96}
-        placeholder={String(slotStarts(teacherSchedule(settings, { ...value, slotCount: null })).length)}
+        placeholder={String(slotStarts({ ...teacherSchedule(settings, { ...value, slotCount: null }), dates: undefined }).length)}
         value={value.slotCount ?? ''}
         onChange={(e) => {
           const n = parseInt(e.target.value, 10);
@@ -56,7 +56,7 @@ export function OwnScheduleFields({ settings, value, onChange }: { settings: Set
 export function OwnSchedulePreview({ settings, value }: { settings: Settings; value: Own }) {
   const { t } = useI18n();
   const own = teacherSchedule(settings, value);
-  const n = slotStarts(own).length;
+  const n = slotStarts({ ...own, dates: undefined }).length; // per day
   return (
     <p className="text-sm text-muted-foreground tabular-nums">
       {n > 0 ? t('a_g_preview', { start: hhmm(own.dayStart), end: hhmm(own.dayEnd), n, m: own.slotMinutes }) : t('a_g_none')}

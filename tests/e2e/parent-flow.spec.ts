@@ -3,7 +3,10 @@
  * plus the "two parents tap the same slot" experience and a 768 px check.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { demoEventDate, fmtDate } from '../../src/lib/time.ts';
+import { demoEventDate, fmtDate, jakartaDate, jakartaTime } from '../../src/lib/time.ts';
+
+/** Demo SMP–SMA runs on two days: the day before the event date, then the event date. */
+const smpFirstDay = () => jakartaDate(jakartaTime(demoEventDate(), '12:00') - 86_400_000);
 
 const PHONE = { viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true };
 
@@ -60,18 +63,25 @@ test.describe('360 px phone', () => {
     await expect(page.getByRole('button', { name: /Rayhan Baist/ })).toBeVisible();
     await page.getByRole('searchbox').fill('');
 
+    // Student Led Conference first: other teachers are locked until the homeroom teacher is booked.
+    await expect(page.getByText('Start with the Student Led Conference')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Rayhan Baist.*Book the homeroom teacher first/ })).toHaveAttribute('aria-disabled', 'true');
     await page.getByRole('button', { name: /Yusri Ramadhan/ }).first().click();
 
-    // Step 3: earliest time is preselected (smart default); choose 09.10.
+    // Step 3: two days to choose from; earliest time is preselected (smart default); choose 09.10.
     await expect(page.getByRole('heading', { name: 'Choose a time' })).toBeVisible();
+    const days = page.getByRole('group', { name: 'Day' }).getByRole('button');
+    await expect(days).toHaveCount(2);
+    await expect(days.first()).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: '08.30, Selected' })).toBeVisible();
     await page.getByRole('button', { name: '09.10, Available' }).click();
-    await expect(page.getByRole('button', { name: 'Continue · 09.10' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Continue · .+ · 09\.10$/ })).toBeVisible();
     await expectNoHorizontalScroll(page);
-    await page.getByRole('button', { name: 'Continue · 09.10' }).click();
+    await page.getByRole('button', { name: /^Continue · .+ · 09\.10$/ }).click();
 
-    // Step 4: summary.
+    // Step 4: summary, on the first day.
     await expect(page.getByRole('heading', { name: 'Confirm' })).toBeVisible();
+    await expect(page.getByText(fmtDate(smpFirstDay(), 'en'))).toBeVisible();
     await expect(page.getByText('09.10 – 09.20')).toBeVisible();
     await expect(page.getByText('Language Room')).toBeVisible();
     await page.getByRole('button', { name: 'Book now' }).click();
@@ -90,13 +100,22 @@ test.describe('360 px phone', () => {
     // Book another teacher: details kept, the booked teacher is marked.
     await page.getByRole('button', { name: 'Book another teacher' }).click();
     await expect(page.getByRole('heading', { name: 'Choose a teacher' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Yusri Ramadhan.*Booked · 09\.10/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Yusri Ramadhan.*Booked · .+ · 09\.10/ })).toBeVisible();
+    await expect(page.getByText('Start with the Student Led Conference')).toHaveCount(0);
     await page.getByRole('button', { name: /Rayhan Baist/ }).click();
 
-    // Same time as the first booking is blocked with a short reason.
+    // Same time as the first booking is blocked with a short reason; right next to it
+    // is "Too close" (time to walk to the next room).
     await expect(page.getByRole('button', { name: '09.10, You’re booked' })).toHaveAttribute('aria-disabled', 'true');
-    await page.getByRole('button', { name: '09.20, Available' }).click();
-    await page.getByRole('button', { name: 'Continue · 09.20' }).click();
+    await expect(page.getByRole('button', { name: '09.20, Too close' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByRole('button', { name: '09.00, Too close' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByText(/“Too close” = /)).toBeVisible();
+    // The other day has no clash.
+    await days.last().click();
+    await expect(page.getByRole('button', { name: '09.20, Available' })).toBeVisible();
+    await days.first().click();
+    await page.getByRole('button', { name: '09.30, Available' }).click();
+    await page.getByRole('button', { name: /^Continue · .+ · 09\.30$/ }).click();
     await page.getByRole('button', { name: 'Book now' }).click();
     await expect(page.getByRole('heading', { name: 'Booked!' })).toBeVisible();
 
@@ -142,10 +161,10 @@ test.describe('360 px phone', () => {
 
     await expect(page.getByRole('heading', { name: 'Pilih waktu' })).toBeVisible();
     await expect(page.getByRole('button', { name: '08.30, Dipilih' })).toBeVisible();
-    await page.getByRole('button', { name: 'Lanjut · 08.30' }).click();
+    await page.getByRole('button', { name: /^Lanjut · .+ · 08\.30$/ }).click();
 
     await expect(page.getByRole('heading', { name: 'Konfirmasi' })).toBeVisible();
-    await expect(page.getByText(fmtDate(demoEventDate(), 'id'))).toBeVisible();
+    await expect(page.getByText(fmtDate(smpFirstDay(), 'id'))).toBeVisible();
     await page.getByRole('button', { name: 'Pesan sekarang' }).click();
 
     await expect(page.getByRole('heading', { name: 'Berhasil dipesan!' })).toBeVisible();
@@ -175,7 +194,7 @@ test.describe('360 px phone', () => {
       await page.getByRole('button', { name: 'Continue' }).click();
       await page.locator('section').first().getByRole('button').first().click(); // 9A homeroom
       await page.getByRole('button', { name: '10.00, Available' }).click();
-      await page.getByRole('button', { name: 'Continue · 10.00' }).click();
+      await page.getByRole('button', { name: /^Continue · .+ · 10\.00$/ }).click();
       await expect(page.getByRole('button', { name: 'Book now' })).toBeVisible();
     }
     // Both are on "Confirm" for the same teacher + 10.00. A is faster.
@@ -204,7 +223,7 @@ test.describe('360 px phone', () => {
     await parent.getByRole('button', { name: 'Continue' }).click();
     await parent.getByRole('button', { name: /Yusri Ramadhan/ }).first().click();
     await parent.getByRole('button', { name: '11.00, Available' }).click();
-    await parent.getByRole('button', { name: 'Continue · 11.00' }).click();
+    await parent.getByRole('button', { name: /^Continue · .+ · 11\.00$/ }).click();
     await parent.getByRole('button', { name: 'Book now' }).click();
     await expect(parent.getByRole('heading', { name: 'Booked!' })).toBeVisible();
 

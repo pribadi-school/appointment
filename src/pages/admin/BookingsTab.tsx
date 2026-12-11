@@ -7,7 +7,7 @@ import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { formatPhone } from '../../lib/phone';
 import { classLabel } from '../../lib/teachers';
-import { fmtTime } from '../../lib/time';
+import { fmtDay, fmtTime, jakartaDate, levelDates } from '../../lib/time';
 import { useAdmin } from './AdminPage';
 import { SlotSheet } from './SlotSheet';
 
@@ -75,7 +75,12 @@ export function BookingsTab() {
                 const teacher = byId.get(b.teacherId);
                 return (
                   <tr key={b.id} onClick={() => setOpen({ teacherId: b.teacherId, slotStart: b.slotStart })} className="cursor-pointer hover:bg-surface-page">
-                    <td className="px-3 py-2.5 font-bold text-action tabular-nums">{fmtTime(b.slotStart)}</td>
+                    <td className="px-3 py-2.5 font-bold text-action tabular-nums">
+                      {settings && levelDates(settings, 'smp_sma').length > 1 && (
+                        <span className="block text-xs font-semibold whitespace-nowrap text-muted-foreground">{fmtDay(jakartaDate(b.slotStart), lang)}</span>
+                      )}
+                      {fmtTime(b.slotStart)}
+                    </td>
                     <td className="px-3 py-2.5 font-semibold text-foreground">{teacher?.name}</td>
                     <td className="px-3 py-2.5 text-muted-foreground">{teacher?.room}</td>
                     <td className="px-3 py-2.5 text-foreground">

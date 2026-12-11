@@ -20,6 +20,7 @@ export type Settings = {
   sdBreakEnd: string | null; // "09:45"
   pauseMinutes: number; // 0–30: SMP–SMA transition pause between slots
   sdPauseMinutes: number; // 0–30: SD's
+  smpSecondDate: string | null; // "2026-12-18" — SMP–SMA also runs on this day (SD: eventDate only), or null
 };
 
 export type Teacher = {
@@ -111,6 +112,9 @@ export const ERROR_CODES = [
   'ADMIN_NOT_SET',
   'SESSION_EXPIRED',
   'SCHEDULE_CONFLICT',
+  'PARENT_TOO_CLOSE',
+  'HOMEROOM_FIRST',
+  'CANCEL_OTHERS_FIRST',
   'NETWORK',
   'UNKNOWN',
 ] as const;

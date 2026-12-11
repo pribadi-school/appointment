@@ -16,6 +16,7 @@
  */
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { childKey, firstNameKey, normalizePhone } from '../src/lib/phone.ts';
+import { homeroomIds, parentClash } from '../src/lib/rules.ts';
 import { breakMinutes, slotMinuteList } from '../src/lib/time.ts';
 import type { Booking, BusySlot, PublicSlot, Settings, Teacher } from '../src/lib/types.ts';
 import { duplicateKey, exec, one, parentLockName, rows, tx, type Conn, type Pool, type Row } from './db.ts';
@@ -81,10 +82,11 @@ type SettingsRow = Row & {
   event_date: string; day_start: string; day_end: string; slot_minutes: number; booking_open: number;
   sd_day_start: string; sd_day_end: string; sd_slot_minutes: number;
   break_start: string | null; break_end: string | null; sd_break_start: string | null; sd_break_end: string | null;
-  pause_minutes: number; sd_pause_minutes: number;
+  pause_minutes: number; sd_pause_minutes: number; smp_second_date: string | null;
 };
 type TeacherRow = Row & {
   id: string; level: string; available: number; slot_count: number | null; day_start: string | null; slot_minutes: number | null;
+  homeroom_class: string | null;
 };
 type BookingRow = Row & {
   id: string; code: string; teacher_id: string; slot_start: string; kind: string; status: string;
@@ -107,6 +109,7 @@ export const toSettings = (r: SettingsRow): Settings => ({
   sdBreakEnd: hhmm(r.sd_break_end),
   pauseMinutes: Number(r.pause_minutes ?? 0),
   sdPauseMinutes: Number(r.sd_pause_minutes ?? 0),
+  smpSecondDate: r.smp_second_date || null,
 });
 
 export const toTeacher = (r: Row): Teacher => ({
@@ -161,7 +164,9 @@ const teacherMinutes = (s: SettingsRow, t: Grid) => t.slot_minutes ?? (t.level =
  */
 export function teacherSlotOk(s: SettingsRow, t: Grid, slotMs: number): boolean {
   const local = new Date(slotMs + TZ_OFFSET_MS).toISOString(); // 'YYYY-MM-DDTHH:MM:SS.mmmZ' in WIB
-  if (local.slice(0, 10) !== s.event_date || local.slice(17, 23) !== '00.000') return false;
+  // SD runs on the event date; SMP–SMA also on its second day (same times).
+  const days = t.level === 'sd' || !s.smp_second_date ? [s.event_date] : [s.event_date, s.smp_second_date];
+  if (!days.includes(local.slice(0, 10)) || local.slice(17, 23) !== '00.000') return false;
   const tMin = Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
   const sd = t.level === 'sd';
   const dStart = minutes(t.day_start ?? (sd ? s.sd_day_start : s.day_start));
@@ -254,20 +259,31 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
     });
   }
 
-  /** Does this phone already have a booking overlapping [slot, slot + len)? (Caller holds the phone's lock.) */
-  async function parentOverlaps(c: Conn, s: SettingsRow, phone: string, slotMs: number, len: number, exclude: string | null) {
+  /**
+   * Would [slot, slot + len) at `level` clash with this phone's bookings?
+   * Fails PARENT_BUSY on an overlap (any level) and, when `walkGap` (parents),
+   * PARENT_TOO_CLOSE for SMP–SMA back to back. (Caller holds the phone's lock.)
+   */
+  async function checkParentClash(c: Conn, s: SettingsRow, phone: string, slotMs: number, len: number, level: string, teacherId: string, exclude: string | null, walkGap: boolean) {
     const mine = await rows<BookingRow & Grid>(
       c,
-      `SELECT b.id, b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes
+      `SELECT b.id, b.teacher_id, b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes
          FROM bookings b JOIN teachers t ON t.id = b.teacher_id
         WHERE b.phone = ? AND b.kind = 'booking'`,
       [phone],
     );
-    return mine.some((b) => {
-      if (b.id === exclude) return false;
-      const start = fromSqlTime(b.slot_start);
-      return start < slotMs + len * 60_000 && slotMs < start + teacherMinutes(s, b) * 60_000;
-    });
+    const held = mine
+      .filter((b) => b.id !== exclude)
+      .map((b) => ({ start: fromSqlTime(b.slot_start), minutes: teacherMinutes(s, b), level: b.level === 'sd' ? ('sd' as const) : ('smp_sma' as const), teacherId: b.teacher_id }));
+    const clash = parentClash(slotMs, len, level === 'sd' ? 'sd' : 'smp_sma', teacherId, held, walkGap);
+    if (clash === 'busy') fail('PARENT_BUSY');
+    if (clash === 'tooClose') fail('PARENT_TOO_CLOSE');
+  }
+
+  /** SMP–SMA parents: the class's homeroom teacher (Student Led Conference) first. Ids of the homeroom teacher(s), or []. */
+  async function homeroomOf(c: Conn, childClass: string) {
+    const list = await rows<TeacherRow>(c, `SELECT id, level, available, homeroom_class FROM teachers WHERE level = 'smp_sma' AND homeroom_class = ?`, [childClass]);
+    return homeroomIds(list.map((t) => ({ id: t.id, level: 'smp_sma', homeroomClass: t.homeroom_class, available: Boolean(t.available) })), childClass);
   }
 
   /** Turn a duplicate-key error into the friendly code; rethrow anything else. */
@@ -320,7 +336,18 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       // An SD child books SD classes only, an SMP–SMA child SMP–SMA teachers only.
       if (!classFitsLevel(childClass, t!.level)) fail('INVALID_INPUT');
       if (!teacherSlotOk(s, t!, slotMs)) fail('INVALID_SLOT');
-      if (phone && (await parentOverlaps(c, s, phone, slotMs, teacherMinutes(s, t!), null))) fail('PARENT_BUSY');
+      if (phone) await checkParentClash(c, s, phone, slotMs, teacherMinutes(s, t!), t!.level, teacherId, null, createdBy === 'parent');
+      if (createdBy === 'parent' && phone && t!.level === 'smp_sma') {
+        const ids = await homeroomOf(c, childClass);
+        if (ids.length && !ids.includes(teacherId)) {
+          const slc = await one(
+            c,
+            `SELECT 1 FROM bookings WHERE phone = ? AND kind = 'booking' AND child_key = ? AND teacher_id IN (${ids.map(() => '?').join(',')})`,
+            [phone, childKey(childName), ...ids],
+          );
+          if (!slc) fail('HOMEROOM_FIRST');
+        }
+      }
       const id = randomUUID();
       try {
         const code = await insertWithCode(
@@ -428,7 +455,23 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       if (!first || !mine.some((b) => firstNameKey(b.child_name ?? '') === first)) fail('NOT_FOUND');
       const b = mine.find((x) => x.id === str(bookingId)) ?? fail('NOT_FOUND');
       if (b.status !== 'booked' || fromSqlTime(b.slot_start) <= clock()) fail('CANNOT_CANCEL');
-      await pool.query('DELETE FROM bookings WHERE id = ?', [b.id]);
+      await tx(
+        pool,
+        async (c) => {
+          // The Student Led Conference goes last: not while this child has other SMP–SMA bookings.
+          if (b.child_class && (await homeroomOf(c, b.child_class)).includes(b.teacher_id)) {
+            const others = await one(
+              c,
+              `SELECT 1 FROM bookings x JOIN teachers t ON t.id = x.teacher_id
+                WHERE x.phone = ? AND x.kind = 'booking' AND x.child_key = ? AND x.id <> ? AND t.level = 'smp_sma'`,
+              [p, b.child_key, b.id],
+            );
+            if (others) fail('CANCEL_OTHERS_FIRST');
+          }
+          await c.query('DELETE FROM bookings WHERE id = ?', [b.id]);
+        },
+        parentLockName(database, p),
+      );
       await bump(pool, 'slots');
     },
 
@@ -539,7 +582,7 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
           const t = (await one<TeacherRow>(c, 'SELECT * FROM teachers WHERE id = ? LOCK IN SHARE MODE', [tId])) ?? fail('NOT_FOUND');
           if (!teacherSlotOk(s, t, slotMs)) fail('INVALID_SLOT');
           if (b.kind === 'booking' && !classFitsLevel(b.child_class, t.level)) fail('INVALID_INPUT');
-          if (b.kind === 'booking' && b.phone && (await parentOverlaps(c, s, b.phone, slotMs, teacherMinutes(s, t), b.id))) fail('PARENT_BUSY');
+          if (b.kind === 'booking' && b.phone) await checkParentClash(c, s, b.phone, slotMs, teacherMinutes(s, t), t.level, tId, b.id, false);
           try {
             await c.query('UPDATE bookings SET teacher_id = ?, slot_start = ? WHERE id = ?', [tId, sqlTime(slotMs), id]);
           } catch (e) {
@@ -693,15 +736,30 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       };
       const brk = breakPair(x.breakStart, x.breakEnd);
       const sdBrk = breakPair(x.sdBreakStart, x.sdBreakEnd);
+      // SMP–SMA's second day: empty, or a real date other than the event date.
+      const second = trimOrNull(x.smpSecondDate);
+      if (second && (!DATE_RE.test(second) || Number.isNaN(Date.parse(second + 'T00:00:00Z')) || second === str(x.eventDate))) fail('INVALID_INPUT');
       await tx(pool, async (c) => {
         const old = await settingsRow(c, 'FOR UPDATE');
-        const days = Math.round((Date.parse(str(x.eventDate)) - Date.parse(old.event_date)) / 86_400_000);
-        if (days) await c.query('UPDATE bookings SET slot_start = slot_start + INTERVAL ? DAY ORDER BY slot_start ' + (days > 0 ? 'DESC' : 'ASC'), [days]);
+        // Bookings move with their day: old event date → new, old second day → new second day.
+        // Parked 100 years ahead first, so swapping the two days can't trip the unique keys.
+        const PARK = 36500;
+        const moves: [string, string][] = [[old.event_date, str(x.eventDate)]];
+        if (old.smp_second_date && second) moves.push([old.smp_second_date, second]);
+        const moving = moves.filter(([a, b]) => a !== b);
+        for (const [from, to] of moving) {
+          const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+          const start = Date.parse(from + 'T00:00:00+07:00');
+          await c.query('UPDATE bookings SET slot_start = slot_start + INTERVAL ? DAY WHERE slot_start >= ? AND slot_start < ?', [
+            days + PARK, sqlTime(start), sqlTime(start + 86_400_000),
+          ]);
+        }
+        if (moving.length) await c.query('UPDATE bookings SET slot_start = slot_start - INTERVAL ? DAY WHERE slot_start >= ?', [PARK, sqlTime(Date.parse('2090-01-01T00:00:00Z'))]);
         await c.query(
           `UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?,
              sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?,
-             sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, updated_at = ? WHERE id = 1`,
-          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], x.pauseMinutes, x.sdPauseMinutes, sqlTime(clock())],
+             sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, updated_at = ? WHERE id = 1`,
+          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], x.pauseMinutes, x.sdPauseMinutes, second, sqlTime(clock())],
         );
         const s = await settingsRow(c);
         const all = await rows<BookingRow & Grid>(

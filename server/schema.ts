@@ -152,6 +152,9 @@ export const MIGRATIONS: Step[][] = [
 
   // 4 — each level's transition pause: minutes between one slot's end and the next one's start
   [addColumn('settings', 'pause_minutes', 'SMALLINT NOT NULL DEFAULT 0'), addColumn('settings', 'sd_pause_minutes', 'SMALLINT NOT NULL DEFAULT 0')],
+
+  // 5 — SMP–SMA's optional second day (SD runs on event_date only)
+  [addColumn('settings', 'smp_second_date', 'DATE NULL')],
 ];
 
 /** Creates/updates the tables. Returns how many migrations were applied. */

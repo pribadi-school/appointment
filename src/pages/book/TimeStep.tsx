@@ -4,7 +4,7 @@ import { CalendarDays, Check, MapPin } from 'lucide-react';
 import { BreakMarker, breakBetween } from '../../components/BreakMarker';
 import { StickyBar } from '../../components/Header';
 import { useToast } from '../../components/Toast';
-import { Avatar, Button, Card, Notice, Skeleton, cx } from '../../components/ui';
+import { Avatar, Button, Card, IconTile, Notice, Skeleton, cx, toneFor } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { useTeacherSlots, type SlotView } from '../../lib/slots';
@@ -106,13 +106,13 @@ export function TimeStep({ flow }: { flow: Flow }) {
   return (
     <>
       <Card className="mb-5 flex items-center gap-3 p-3.5">
-        <Avatar text={avatarText(teacher)} />
+        <Avatar text={avatarText(teacher)} size="lg" tone={sd ? 'amber' : toneFor(teacher.name)} />
         <div className="min-w-0 flex-1">
           {sd && <p className="text-xs font-semibold text-muted-foreground">{t('sd_teachers')} · {classLabel(teacher.homeroomClass, t)}</p>}
-          <p className={cx('text-base font-bold text-foreground', !sd && 'truncate')}>{teacher.name}</p>
-          {teacher.subject && <p className="truncate text-sm text-muted-foreground">{teacher.subject}</p>}
+          <p className={cx('text-base font-extrabold text-foreground', !sd && 'truncate')}>{teacher.name}</p>
+          {teacher.subject && <p className="truncate text-[13px] text-muted-foreground">{teacher.subject}</p>}
           {teacher.room && (
-            <p className="flex items-center gap-1 truncate text-sm font-semibold text-foreground">
+            <p className="flex items-center gap-1 truncate text-[13px] font-bold text-foreground">
               <MapPin className="size-3 shrink-0 text-muted-foreground" aria-hidden />
               {teacher.room}
             </p>
@@ -121,18 +121,36 @@ export function TimeStep({ flow }: { flow: Flow }) {
         <button
           type="button"
           onClick={() => flow.go(sd ? 'details' : 'teacher')}
-          className="-mr-1 inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-sm font-semibold text-action transition-colors duration-150 hover:bg-action-tint"
+          className="inline-flex min-h-11 shrink-0 items-center rounded-tile bg-action-tint px-3 text-sm font-bold text-action transition-colors duration-150 hover:bg-tone-blue"
         >
           {t('t_change')}
         </button>
       </Card>
 
       {dates.length > 1 && (
-        <p className="mb-4 flex items-center gap-2 text-base font-semibold text-foreground">
-          <CalendarDays className="size-5 shrink-0 text-action" aria-hidden />
+        <p className="mb-4 flex items-center gap-2.5 text-base font-extrabold text-foreground">
+          <IconTile tone="amber">
+            <CalendarDays className="size-5" />
+          </IconTile>
           {fmtDate(day, lang)}
         </p>
       )}
+
+      {/* Colour key: colour + label, never colour alone (design P4). */}
+      <ul className="mb-1 flex flex-wrap gap-x-3.5 gap-y-1.5 text-xs font-semibold text-muted-foreground">
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="size-3.5 rounded border-[1.5px] border-status-available-border bg-surface" />
+          {t('st_available')}
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="size-3.5 rounded bg-action" />
+          {t('st_selected')}
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="size-3.5 rounded border-[1.5px] border-dashed border-status-taken-border bg-status-taken-bg" />
+          {t('st_taken')}
+        </li>
+      </ul>
 
       {alreadyWithTeacher ? (
         <Notice tone="info">
@@ -149,7 +167,7 @@ export function TimeStep({ flow }: { flow: Flow }) {
         {byHour.map(({ hour, list, afterBreak }) => (
           <div key={list[0].key}>
             {afterBreak && brk && <BreakMarker range={brk} className="mb-5" />}
-            <p className="mb-2 text-sm font-semibold text-muted-foreground tabular-nums">{hour}</p>
+            <p className="mb-2 text-xs font-bold text-muted-foreground tabular-nums">{hour}</p>
             <div className="grid grid-cols-3 gap-2 min-[400px]:grid-cols-4 sm:grid-cols-6">
               {list.map((s) => {
                 const st = chipState(s);
@@ -163,22 +181,28 @@ export function TimeStep({ flow }: { flow: Flow }) {
                     aria-label={`${fmtTime(s.start)}, ${label(st)}`}
                     onClick={() => !disabled && flow.setSlotStart(s.start)}
                     className={cx(
-                      'relative flex h-14 flex-col items-center justify-center rounded-md border text-center',
+                      'relative flex h-14 flex-col items-center justify-center rounded-control border-[1.5px] text-center',
                       'transition-[background-color,border-color,color] duration-150 ease-standard',
                       s.flashing && 'animate-slot-flash',
                       st === 'available' && disabled && 'cursor-not-allowed opacity-50',
                       st === 'available' &&
-                        'border-status-available-border bg-status-available-bg text-status-available-fg hover:border-action hover:bg-action-tint',
-                      st === 'selected' && 'border-action bg-action text-on-primary',
-                      (st === 'taken' || st === 'busy' || st === 'tooClose') && 'cursor-not-allowed border-transparent bg-status-taken-bg text-status-taken-fg',
+                        'border-status-available-border bg-status-available-bg text-action-strong hover:border-action hover:bg-action-tint',
+                      st === 'selected' && 'border-action bg-action text-on-primary shadow-[0_6px_14px_rgba(1,114,187,0.3)]',
+                      (st === 'taken' || st === 'busy' || st === 'tooClose') &&
+                        'cursor-not-allowed border-dashed border-status-taken-border bg-status-taken-bg text-status-taken-fg',
                       st === 'passed' && 'cursor-not-allowed border-border bg-transparent text-muted-foreground',
                     )}
                   >
-                    <span className={cx('text-base font-semibold tabular-nums', (st === 'taken' || st === 'passed') && 'line-through decoration-1')}>
+                    <span
+                      className={cx(
+                        'text-base tabular-nums',
+                        st === 'taken' || st === 'passed' ? 'font-bold line-through decoration-1' : 'font-extrabold',
+                      )}
+                    >
                       {fmtTime(s.start)}
                     </span>
                     {st !== 'available' && (
-                      <span className="mt-1 flex items-center gap-0.5 text-xs leading-none font-medium">
+                      <span className="mt-0.5 flex items-center gap-0.5 text-[10px] leading-none font-bold">
                         {st === 'selected' && <Check className="size-3" aria-hidden />}
                         {label(st)}
                       </span>

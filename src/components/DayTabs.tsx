@@ -7,7 +7,7 @@ export function DayTabs({ dates, value, onChange, className }: { dates: string[]
   const { t, lang } = useI18n();
   if (dates.length < 2) return null;
   return (
-    <div role="group" aria-label={t('time_day')} className={cx('flex gap-1 rounded-md bg-surface-muted p-1', className)}>
+    <div role="group" aria-label={t('time_day')} className={cx('flex gap-1 rounded-control bg-surface-muted p-1', className)}>
       {dates.map((d) => (
         <button
           key={d}
@@ -15,8 +15,8 @@ export function DayTabs({ dates, value, onChange, className }: { dates: string[]
           aria-pressed={d === value}
           onClick={() => onChange(d)}
           className={cx(
-            'min-h-11 flex-1 rounded-sm px-3 text-sm font-semibold transition-colors duration-150',
-            d === value ? 'bg-surface text-action shadow-sm' : 'text-muted-foreground hover:text-foreground',
+            'min-h-11 flex-1 rounded-[10px] px-3.5 text-sm font-extrabold whitespace-nowrap transition-colors duration-150',
+            d === value ? 'bg-surface text-action-strong shadow-card' : 'text-muted-foreground hover:text-foreground',
           )}
         >
           {fmtDay(d, lang)}

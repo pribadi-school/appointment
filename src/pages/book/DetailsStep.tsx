@@ -1,16 +1,16 @@
 /** Step 1: parent name, child name, class (bottom sheet) and WhatsApp number. */
 import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { CalendarDays, Check, ChevronDown, Clock, Presentation } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, Clock, Presentation, Timer } from 'lucide-react';
 import { BottomSheet } from '../../components/BottomSheet';
 import { StickyBar } from '../../components/Header';
-import { Button, Card, Field, FieldError, Notice, Skeleton, cx } from '../../components/ui';
+import { Button, Card, Field, FieldError, IconTile, Notice, Skeleton, cx } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { normalizePhone } from '../../lib/phone';
 import { classLabel } from '../../lib/teachers';
 import { fmtDate, fmtDates, levelDates, scheduleFor, teacherSchedule } from '../../lib/time';
-import { bookingOpenFor, classesFor, type ParentDetails } from '../../lib/types';
+import { bookingOpenFor, classesFor, type Lang, type ParentDetails } from '../../lib/types';
 import type { Flow } from '../BookPage';
 
 type Errors = Partial<Record<keyof ParentDetails, string>>;
@@ -84,21 +84,33 @@ export function DetailsStep({ flow }: { flow: Flow }) {
   return (
     <>
       {loading || !settings || !sch ? (
-        <Skeleton className="mb-5 h-20 rounded-lg" />
+        <Skeleton className="mb-5 h-20 rounded-card" />
       ) : (
-        <Card className="mb-5 divide-y divide-border-strong">
-          <p className="flex items-center gap-3 px-4 py-3 text-base font-semibold text-foreground">
-            <CalendarDays className="size-5 shrink-0 text-action" aria-hidden />
+        // Event info as small icon tiles (design P2).
+        <Card className="mb-5 grid grid-cols-2 gap-x-2.5 gap-y-3 p-3.5">
+          <p className="col-span-2 flex items-center gap-2.5 text-[13px] leading-[18px] font-bold text-foreground">
+            <IconTile tone="blue" className="size-9 rounded-tile">
+              <CalendarDays className="size-[18px]" />
+            </IconTile>
             {fmtDates(levelDates(settings, flow.level), lang)}
           </p>
-          <p className="flex items-center gap-3 px-4 py-3 text-base text-foreground tabular-nums">
-            <Clock className="size-5 shrink-0 text-action" aria-hidden />
+          <p className="flex items-center gap-2.5 text-[13px] font-bold text-foreground tabular-nums">
+            <IconTile tone="amber" className="size-9 rounded-tile">
+              <Clock className="size-[18px]" />
+            </IconTile>
             {sch.dayStart.replace(':', '.')} – {sch.dayEnd.replace(':', '.')}
-            <span className="text-muted-foreground">· {t('minutes', { n: sch.slotMinutes })}</span>
+          </p>
+          <p className="flex items-center gap-2.5 text-[13px] font-bold text-foreground">
+            <IconTile tone="teal" className="size-9 rounded-tile">
+              <Timer className="size-[18px]" />
+            </IconTile>
+            {t('minutes', { n: sch.slotMinutes })}
           </p>
           {flow.level === 'smp_sma' && settings.slcStart && settings.slcMinutes && (
-            <p className="flex items-center gap-3 px-4 py-3 text-base text-foreground">
-              <Presentation className="size-5 shrink-0 text-action" aria-hidden />
+            <p className="col-span-2 flex items-center gap-2.5 text-[13px] leading-[18px] font-bold text-foreground">
+              <IconTile tone="violet" className="size-9 rounded-tile">
+                <Presentation className="size-[18px]" />
+              </IconTile>
               <span>{t('slc_info', { time: settings.slcStart.replace(':', '.'), minutes: settings.slcMinutes })}</span>
             </p>
           )}
@@ -140,12 +152,12 @@ export function DetailsStep({ flow }: { flow: Flow }) {
       )}
 
       {sch && !closed && (
-        <p className="mb-5 text-base text-muted-foreground">
+        <p className="mb-5 text-sm leading-[21px] text-muted-foreground">
           {t(flow.level === 'sd' ? 'intro_sd' : 'intro', { minutes: sch.slotMinutes })}
         </p>
       )}
 
-      <form id="details-form" onSubmit={submit} noValidate className="space-y-5">
+      <form id="details-form" onSubmit={submit} noValidate className="space-y-[18px]">
         <Field
           ref={refs.parentName}
           label={t('f_parentName')}
@@ -167,7 +179,7 @@ export function DetailsStep({ flow }: { flow: Flow }) {
           maxLength={80}
         />
         <div>
-          <span id="class-label" className="mb-1.5 block text-sm font-semibold text-foreground">
+          <span id="class-label" className="mb-2 block text-sm font-bold text-foreground">
             {t('f_childClass')}
           </span>
           <button
@@ -178,12 +190,16 @@ export function DetailsStep({ flow }: { flow: Flow }) {
             aria-haspopup="dialog"
             aria-invalid={errors.childClass ? true : undefined}
             className={cx(
-              'flex h-12 w-full items-center justify-between rounded-md border bg-surface px-4 text-left text-base transition-colors duration-150',
+              'flex h-[52px] w-full items-center justify-between rounded-control border-[1.5px] bg-surface px-4 text-left text-base transition-colors duration-150',
               errors.childClass ? 'border-destructive' : 'border-border-strong hover:border-action',
             )}
           >
             <span id="class-value" className={form.childClass ? 'font-semibold text-foreground' : 'text-muted-foreground'}>
-              {form.childClass ? classLabel(form.childClass, t) : t('f_chooseClass')}
+              {form.childClass ? (
+                <span className="rounded-lg bg-tone-violet px-2.5 py-1 text-[13px] font-extrabold text-on-tone-violet">{classLabel(form.childClass, t)}</span>
+              ) : (
+                t('f_chooseClass')
+              )}
             </span>
             <ChevronDown className="size-5 text-muted-foreground" aria-hidden />
           </button>
@@ -204,15 +220,18 @@ export function DetailsStep({ flow }: { flow: Flow }) {
         />
         {flow.multiDay && (
           <fieldset>
-            <legend className="mb-1.5 block text-sm font-semibold text-foreground">{t('f_day')}</legend>
+            <legend className="mb-2.5 block text-sm font-bold text-foreground">{t('f_day')}</legend>
             {lockedDay ? (
               // The child already has an SMP–SMA booking: that's their day.
-              <p className="rounded-md border border-border-strong bg-surface px-4 py-3 text-base">
-                <span className="block font-semibold text-foreground">{fmtDate(lockedDay, lang)}</span>
-                <span className="text-sm text-muted-foreground">{t('f_dayLocked', { child: form.childName || flow.details.childName })}</span>
-              </p>
+              <div className="flex items-center gap-3.5 rounded-xl border-2 border-action bg-action-tint px-4 py-3.5">
+                <DateBlock date={lockedDay} lang={lang} selected />
+                <p className="min-w-0 flex-1">
+                  <span className="block text-base font-extrabold text-foreground">{fmtDate(lockedDay, lang)}</span>
+                  <span className="text-[13px] text-muted-foreground">{t('f_dayLocked', { child: form.childName || flow.details.childName })}</span>
+                </p>
+              </div>
             ) : (
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 {dates.map((d, i) => (
                   <button
                     key={d}
@@ -223,15 +242,26 @@ export function DetailsStep({ flow }: { flow: Flow }) {
                       setDayLocal(d);
                       setDayError(null);
                     }}
+                    aria-label={fmtDate(d, lang)}
                     className={cx(
-                      'flex min-h-14 items-center justify-between gap-2 rounded-md border px-4 py-3 text-left text-base font-semibold transition-colors duration-150',
+                      'flex items-center gap-3.5 rounded-xl px-4 py-3.5 text-left text-foreground transition-colors duration-150',
                       day === d
-                        ? 'border-action bg-action-tint text-foreground'
-                        : cx('bg-surface text-foreground hover:border-action', dayError ? 'border-destructive' : 'border-border-strong'),
+                        ? 'border-2 border-action bg-action-tint'
+                        : cx('border-[1.5px] bg-surface hover:border-action', dayError ? 'border-destructive' : 'border-border-strong'),
                     )}
                   >
-                    {fmtDate(d, lang)}
-                    {day === d && <Check className="size-5 shrink-0 text-action" aria-hidden />}
+                    <DateBlock date={d} lang={lang} selected={day === d} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base font-extrabold">{fmtDate(d, lang, { day: undefined, month: undefined, year: undefined })}</span>
+                      <span className="block text-[13px] text-muted-foreground">{fmtDate(d, lang, { weekday: undefined })}</span>
+                    </span>
+                    {day === d ? (
+                      <span aria-hidden className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-action text-on-primary">
+                        <Check className="size-4" />
+                      </span>
+                    ) : (
+                      <span aria-hidden className="size-7 shrink-0 rounded-full border-2 border-border-strong" />
+                    )}
                   </button>
                 ))}
               </div>
@@ -263,7 +293,7 @@ export function DetailsStep({ flow }: { flow: Flow }) {
                     setSheet(false);
                   }}
                   className={cx(
-                    'h-12 rounded-md border text-base font-bold transition-colors duration-150',
+                    'h-12 rounded-control border-[1.5px] text-base font-bold transition-colors duration-150',
                     form.childClass === c
                       ? 'border-action bg-action text-on-primary'
                       : 'border-border-strong bg-surface text-foreground hover:border-action hover:bg-action-tint',
@@ -283,5 +313,21 @@ export function DetailsStep({ flow }: { flow: Flow }) {
         </Button>
       </StickyBar>
     </>
+  );
+}
+
+/** Calendar-style date block: short weekday over the day number (design P2). */
+function DateBlock({ date, lang, selected }: { date: string; lang: Lang; selected: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cx(
+        'flex h-[52px] w-12 shrink-0 flex-col items-center justify-center rounded-tile',
+        selected ? 'bg-action text-on-primary' : 'bg-surface-muted text-action',
+      )}
+    >
+      <span className="text-[11px] leading-[14px] font-bold uppercase">{fmtDate(date, lang, { weekday: 'short', day: undefined, month: undefined, year: undefined })}</span>
+      <span className="text-xl leading-6 font-extrabold">{fmtDate(date, lang, { weekday: undefined, month: undefined, year: undefined })}</span>
+    </span>
   );
 }

@@ -109,3 +109,27 @@ every colour token above is unchanged.
 - **Touch targets:** ≥44px for back buttons, text actions and the EN/ID
   toggle.
 - **Admin tabs:** underline tabs (2px `action` bar) instead of floating pills.
+
+## 2026 redesign (parents' screens first)
+
+Source: `design-reference/README.md` and `design-reference/screens/P1–P8`.
+All values are tokens in `src/index.css` `@theme`; components use them by name.
+
+- Font: Plus Jakarta Sans 400–800 (was Inter).
+- Ink `#0f2238`, muted `#55657a`, page `#f3f7fc`, card border `#e3eaf3`,
+  input border `#d6e1ee`, soft fill `#eef4fa`. Action blue stays `#0172bb`
+  (hover / text on light blue `#015e9a`, soft `#eaf4fb`).
+- New: `navy` (demo banner), `hero-circle` / `hero-deep` / `hero-track`
+  (blue headers), `highlight` `#ffc857` (current step, required-first
+  callout), six accent pairs `tone-*` / `on-tone-*` (avatars, icon tiles,
+  badges; `toneFor(name)` keeps a teacher's colour stable).
+- Shape: `rounded-control` 14px (inputs, time chips), `rounded-button` 16px,
+  `rounded-card` 20px, `rounded-hero` 28px (blue header corners).
+  Buttons 54px tall. Shadows: `shadow-card`, `shadow-raised`, `shadow-action`.
+- Status is still colour + icon/label: taken slots are grey, dashed and
+  crossed out *and* say "Taken".
+- Teacher and admin screens (T1–T4, A1–A6) follow the same design: blue
+  hero cards, tinted stat tiles, pill tabs, tone-coloured avatars and room
+  chips. Grids: booked = solid action blue (white dot), in progress =
+  highlight yellow (pulse dot), done = green (check), no-show = coral (icon).
+  The current time column is highlight-tint.

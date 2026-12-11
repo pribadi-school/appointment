@@ -85,7 +85,7 @@ export function BottomSheet({ open, onClose, title, children, footer, size = 'md
             type="button"
             onClick={onClose}
             aria-label={t('close')}
-            className="-mr-2 inline-flex size-11 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-surface-page hover:text-foreground"
+            className="-mr-1 inline-flex size-11 items-center justify-center rounded-control bg-surface-muted text-foreground transition-colors duration-150 hover:bg-action-tint hover:text-foreground"
           >
             <X className="size-5" aria-hidden />
           </button>

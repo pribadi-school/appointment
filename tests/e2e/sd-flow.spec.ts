@@ -5,7 +5,7 @@
  * Screenshots of the key screens land in test-results/screens/.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { demoEventDate, fmtDate } from '../../src/lib/time.ts';
+import { demoEventDate } from '../../src/lib/time.ts';
 
 test.use({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
 
@@ -29,17 +29,21 @@ const ID = { parent: 'Nama Anda', child: 'Nama anak', cls: 'Kelas anak', phone: 
 
 test('home: greeting first, then the level choice, on a 360 px phone', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Welcome, Ayah & Bunda!' })).toBeVisible();
-  await expect(page.getByText(fmtDate(demoEventDate(), 'en'))).toBeVisible();
+  await expect(page.getByText('Report Card · Student Led Conference')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Meet your child’s teachers.' })).toBeVisible();
+  // The event days, short, from the settings ("25–26 December").
+  const day = Number(demoEventDate().slice(8, 10));
+  await expect(page.getByText(new RegExp(`^(\\d+(–| & ))?${day} \\p{L}+$`, 'u'))).toBeVisible();
+  await expect(page.getByRole('img', { name: /learning presentation board/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Choose your child’s level' })).toBeVisible();
-  const sd = page.getByRole('link', { name: /Primary School/ });
-  const smp = page.getByRole('link', { name: /Junior – Senior High School/ });
-  // Just the level name: no description lines.
-  await expect(sd).toHaveText('Primary School');
-  await expect(smp).toHaveText('Junior – Senior High School');
-  // The welcome text is long enough (since the 8 Oct 2026 partnership line)
-  // that the choices sit just below the first screen at 360 × 780; they must
-  // be reachable by scrolling, with no sideways scroll.
+  const sd = page.getByRole('link', { name: /Primary/ });
+  const smp = page.getByRole('link', { name: /Junior – Senior/ });
+  // Short level name + its grades (word joiners keep "1–6" together).
+  await expect(sd).toHaveText(/^Primary\s*SD · Grades 1–\u20606$/);
+  await expect(smp).toHaveText(/^Junior – Senior\s*SMP–\u2060SMA · Grades 7–\u206012$/);
+  await expect(page.getByRole('link', { name: 'Already booked? See my schedule' })).toHaveAttribute('href', '/my');
+  // The choices sit below the illustration at 360 × 780; they must be
+  // reachable by scrolling, with no sideways scroll.
   await smp.scrollIntoViewIfNeeded();
   await expect(sd).toBeInViewport();
   await expect(smp).toBeInViewport();
@@ -47,13 +51,14 @@ test('home: greeting first, then the level choice, on a 360 px phone', async ({ 
   await shot(page, '1-home-en');
 
   await page.getByRole('button', { name: 'Bahasa Indonesia' }).click();
-  await expect(page.getByRole('heading', { name: 'Selamat datang, Ayah & Bunda!' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Temui guru putra-putri Anda.' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sudah memesan? Lihat jadwal saya' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Pilih jenjang putra-putri Anda' })).toBeVisible();
   await expect(page.getByRole('link', { name: /SMP – SMA/ })).toBeVisible();
   await shot(page, '1-home-id');
 
   // Levels open their own flow; "Change level" goes back.
-  await page.getByRole('link', { name: 'SD', exact: true }).click();
+  await page.getByRole('link', { name: /^SD Kelas/ }).click();
   await expect(page).toHaveURL(/\/sd$/);
   await page.getByRole('link', { name: 'Ganti jenjang' }).click();
   await expect(page).toHaveURL(/\/$/);
@@ -61,7 +66,7 @@ test('home: greeting first, then the level choice, on a 360 px phone', async ({ 
 
 test('SD (English): class → 15-minute time from 08.00 → confirm → booked', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('link', { name: /Primary School/ }).click();
+  await page.getByRole('link', { name: /Primary/ }).click();
   await expect(page.getByRole('heading', { name: 'Your details' })).toBeVisible();
   await expect(page.getByText('Step 1 of 3')).toBeVisible();
 

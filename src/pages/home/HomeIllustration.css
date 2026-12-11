@@ -1,0 +1,32 @@
+/* Home illustration animations, copied from design-reference P1-Home.html (11 Dec 2026).
+   Every animation stops for people who ask for reduced motion (rules at the end). */
+@keyframes rc-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes rc-pop{0%,15%{transform:scale(0)}25%{transform:scale(1.2)}32%,85%{transform:scale(1)}95%,100%{transform:scale(0)}}
+@keyframes rc-wave{0%,100%{transform:rotate(0deg)}25%{transform:rotate(-14deg)}50%{transform:rotate(4deg)}75%{transform:rotate(-10deg)}}
+@keyframes rc-nod{0%,100%{transform:rotate(0deg)}30%{transform:rotate(5deg)}60%{transform:rotate(-2deg)}}
+@keyframes rc-twinkle{0%,100%{opacity:.25;transform:scale(.6)}50%{opacity:1;transform:scale(1)}}
+.rc-fb{transform-box:fill-box;transform-origin:center}
+.rc-cal{animation:rc-bob 4s ease-in-out infinite}
+.rc-chip{animation:rc-bob 3.4s ease-in-out .5s infinite}
+.rc-check{transform-box:fill-box;transform-origin:center;animation:rc-pop 4s ease-in-out infinite}
+.rc-b1{transform-box:fill-box;transform-origin:30% 100%;animation:rc-pop 4s ease-in-out infinite}
+.rc-b2{transform-box:fill-box;transform-origin:70% 100%;animation:rc-pop 4s ease-in-out 2s infinite}
+.rc-g1{transform-box:fill-box;transform-origin:center;animation:rc-pop 4s ease-out .2s infinite}
+.rc-g2{transform-box:fill-box;transform-origin:center;animation:rc-pop 4s ease-out .45s infinite}
+.rc-g3{transform-box:fill-box;transform-origin:center;animation:rc-pop 4s ease-out .7s infinite}
+.rc-arm{transform-box:view-box;transform-origin:112px 214px;animation:rc-wave 4s ease-in-out infinite}
+.rc-head{transform-box:view-box;transform-origin:280px 186px;animation:rc-nod 3s ease-in-out 1s infinite}
+.rc-paper{animation:rc-bob 5s ease-in-out infinite}
+@keyframes rc-sway{0%,100%{transform:rotate(0deg)}50%{transform:rotate(3deg)}}
+.rc-student{transform-box:view-box;transform-origin:179px 240px;animation:rc-sway 3.2s ease-in-out infinite}
+.rc-tw1{transform-box:fill-box;transform-origin:center;animation:rc-twinkle 2.4s ease-in-out infinite}
+.rc-tw2{transform-box:fill-box;transform-origin:center;animation:rc-twinkle 2.4s ease-in-out .8s infinite}
+.rc-tw3{transform-box:fill-box;transform-origin:center;animation:rc-twinkle 2.4s ease-in-out 1.6s infinite}
+@media (prefers-reduced-motion: reduce){.rc-cal,.rc-chip,.rc-check,.rc-b1,.rc-b2,.rc-g1,.rc-g2,.rc-g3,.rc-arm,.rc-head,.rc-paper,.rc-student,.rc-tw1,.rc-tw2,.rc-tw3{animation:none}}
+.rc-g4{transform-box:fill-box;transform-origin:center;animation:rc-pop 4s ease-out .95s infinite}
+@keyframes rc-grow{0%,10%{transform:scaleY(.15)}35%,85%{transform:scaleY(1)}100%{transform:scaleY(.15)}}
+.rc-bar1,.rc-bar2,.rc-bar3,.rc-bar4{transform-box:fill-box;transform-origin:50% 100%;animation:rc-grow 4s ease-out infinite}
+.rc-bar2{animation-delay:.15s}.rc-bar3{animation-delay:.3s}.rc-bar4{animation-delay:.45s}
+@keyframes rc-draw{0%,25%{stroke-dashoffset:90}55%,85%{stroke-dashoffset:0}100%{stroke-dashoffset:90}}
+.rc-line{animation:rc-draw 4s ease-out infinite}
+@media (prefers-reduced-motion: reduce){.rc-g4,.rc-bar1,.rc-bar2,.rc-bar3,.rc-bar4,.rc-line{animation:none}}

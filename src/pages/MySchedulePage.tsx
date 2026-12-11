@@ -104,17 +104,34 @@ export function MySchedulePage() {
   return (
     <div className="min-h-dvh">
       <Header />
-      <main className="mx-auto max-w-3xl px-4 pt-5 pb-16">
-        <h1 className="text-2xl font-bold">{t('my_title')}</h1>
-
+      <main>
+      {/* Blue page header (design P7). */}
+      <div className="relative overflow-hidden rounded-b-hero bg-action text-on-primary">
+        <div aria-hidden className="absolute -top-10 -right-10 size-[150px] rounded-full bg-hero-circle" />
+        <div className="relative mx-auto max-w-3xl px-5 pt-6 pb-7">
+          <h1 className="text-[26px] leading-8 font-extrabold text-on-primary">{t('my_title')}</h1>
+          {showLookup ? (
+            <p className="mt-1.5 max-w-md text-sm leading-[21px] text-on-hero-soft">{t('my_intro')}</p>
+          ) : (
+            query &&
+            list &&
+            list.length > 0 &&
+            settings && (
+              <p className="mt-1.5 text-sm leading-[21px] text-on-hero-soft">
+                {t('my_count', { n: list.length, date: fmtDates([...new Set(list.map((b) => jakartaDate(b.slotStart)))].sort(), lang) })}
+              </p>
+            )
+          )}
+        </div>
+      </div>
+      <div className="mx-auto max-w-3xl px-4 pt-5 pb-16">
         {showLookup && (
           <>
             {query && list?.length === 0 && (
-              <div className="mt-4">
+              <div className="mb-5">
                 <Notice tone="info">{t('my_none')}</Notice>
               </div>
             )}
-            <p className="mt-2 mb-5 text-base text-muted-foreground">{t('my_intro')}</p>
             <form onSubmit={submit} className="space-y-5" noValidate>
               <Field
                 label={t('f_phone')}
@@ -151,48 +168,47 @@ export function MySchedulePage() {
 
         {query && list && list.length > 0 && settings && (
           <>
-            <p className="mt-1 text-base text-muted-foreground">
-              {t('my_count', { n: list.length, date: fmtDates([...new Set(list.map((b) => jakartaDate(b.slotStart)))].sort(), lang) })}
-            </p>
-            <ol className="mt-5 space-y-3">
+            <ol className="space-y-3">
               {list.map((b) => {
                 const teacher = byId.get(b.teacherId);
                 const st = b.status === 'no_show' ? 'noShow' : slotState({ status: b.status === 'done' ? 'done' : 'taken' }, b.slotStart, minutesOf(b), now);
                 const canCancel = b.status === 'booked' && b.slotStart > now;
                 return (
-                  <Card as="li" key={b.id} className="p-4 animate-step-in">
-                    <div className="flex items-start gap-3">
-                      <div className="w-[68px] shrink-0">
+                  <Card as="li" key={b.id} className="overflow-hidden rounded-[22px] shadow-[0_8px_22px_rgba(11,61,102,0.07)] animate-step-in">
+                    <div className="flex items-start gap-3.5 p-4">
+                      <div className="flex w-[72px] shrink-0 flex-col items-center justify-center rounded-xl bg-action-tint py-2.5 text-center">
                         {new Set(list.map((b) => jakartaDate(b.slotStart))).size > 1 && (
-                          <p className="text-xs font-semibold text-muted-foreground">{fmtDay(jakartaDate(b.slotStart), lang)}</p>
+                          <p className="text-[11px] font-bold text-muted-foreground">{fmtDay(jakartaDate(b.slotStart), lang)}</p>
                         )}
-                        <p className="text-xl leading-tight font-extrabold text-action tabular-nums">{fmtRange(b.slotStart, minutesOf(b)).split(' – ')[0]}</p>
-                        <p className="text-xs text-muted-foreground tabular-nums">– {fmtRange(b.slotStart, minutesOf(b)).split(' – ')[1]}</p>
+                        <p className="text-xl leading-6 font-extrabold text-action-strong tabular-nums">{fmtRange(b.slotStart, minutesOf(b)).split(' – ')[0]}</p>
+                        <p className="text-xs font-semibold text-muted-foreground tabular-nums">– {fmtRange(b.slotStart, minutesOf(b)).split(' – ')[1]}</p>
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
-                          <p className="font-bold text-foreground">{teacher?.name ?? '-'}</p>
-                          <StatusPill
-                            status={st === 'taken' ? 'available' : st}
-                            label={
-                              st === 'taken' ? t('my_upcoming') : st === 'inProgress' ? t('st_inProgress') : st === 'noShow' ? t('st_noShow') : t('st_done')
-                            }
-                          />
+                          <p className="font-extrabold text-foreground">{teacher?.name ?? '-'}</p>
+                          {st === 'taken' ? (
+                            // Upcoming: teal pill (design P7).
+                            <span className="shrink-0 rounded-full bg-tone-teal px-2 py-1 text-[11px] font-extrabold whitespace-nowrap text-on-tone-teal">
+                              {t('my_upcoming')}
+                            </span>
+                          ) : (
+                            <StatusPill status={st} label={st === 'inProgress' ? t('st_inProgress') : st === 'noShow' ? t('st_noShow') : t('st_done')} />
+                          )}
                         </div>
                         {(teacher?.subject || teacher?.level === 'sd') && (
-                          <p className="text-sm text-muted-foreground">{teacher.subject ?? t('sd_teachers')}</p>
+                          <p className="text-[13px] text-muted-foreground">{teacher.subject ?? t('sd_teachers')}</p>
                         )}
-                        <p className="mt-1.5 flex items-center gap-1 text-sm font-semibold text-foreground">
+                        <p className="mt-1 flex items-center gap-1 text-[13px] font-bold text-foreground">
                           <MapPin className="size-4 text-muted-foreground" aria-hidden />
                           {teacher?.room ?? t('roomTbc')}
                         </p>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          <span className="font-semibold text-accent">{b.childName}</span> ({classLabel(b.childClass, t)}) · {t('my_code', { code: b.code })}
+                        <p className="mt-1 text-[13px] text-muted-foreground">
+                          <span className="font-bold text-on-tone-violet">{b.childName}</span> ({classLabel(b.childClass, t)}) · {t('my_code', { code: b.code })}
                         </p>
                       </div>
                     </div>
                     {canCancel && (
-                      <div className="mt-3 flex justify-end border-t border-border pt-3">
+                      <div className="flex justify-end border-t border-border px-2.5 py-1.5">
                         <Button size="sm" variant="ghost" className="!text-destructive" onClick={() => setToCancel(b)}>
                           <CalendarX2 className="size-4" aria-hidden />
                           {t('my_cancel')}
@@ -204,7 +220,7 @@ export function MySchedulePage() {
               })}
             </ol>
 
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-5 flex flex-col gap-3 sm:flex-row">
               <Link to="/" className={buttonClass('primary', 'md', true)}>
                 <Plus className="size-5" aria-hidden />
                 {t('my_bookMore')}
@@ -213,7 +229,7 @@ export function MySchedulePage() {
                 href={waLink(normalizePhone(query.phone), scheduleMessage(lang, list, teachers, settings))}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={buttonClass('secondary', 'md', true)}
+                className={buttonClass('whatsapp', 'md', true)}
               >
                 <MessageCircle className="size-5" aria-hidden />
                 {t('done_wa')}
@@ -225,7 +241,7 @@ export function MySchedulePage() {
                 setQuery(null);
                 setList(null);
               }}
-              className="mx-auto mt-5 block text-sm font-semibold text-action hover:underline"
+              className="mx-auto mt-3 flex min-h-11 items-center text-sm font-bold text-action hover:underline"
             >
               {t('my_other')}
             </button>
@@ -233,12 +249,13 @@ export function MySchedulePage() {
         )}
 
         {/* Always a clear way back to the start (greeting + level choice). */}
-        <div className="mt-10 border-t border-border-strong pt-6">
-          <Link to="/" className={buttonClass('secondary', 'md', true)}>
+        <div className="mt-6 border-t border-border pt-5">
+          <Link to="/" className={buttonClass('outline', 'md', true)}>
             <ChevronLeft className="size-5" aria-hidden />
             {t('backHome')}
           </Link>
         </div>
+      </div>
       </main>
 
       <BottomSheet

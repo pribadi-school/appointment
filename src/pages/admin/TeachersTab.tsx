@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { MapPin, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { BottomSheet } from '../../components/BottomSheet';
-import { Avatar, Button, Card, Field, Segmented, SelectField, StatusPill, Switch, cx } from '../../components/ui';
+import { Avatar, Button, Card, Field, Segmented, SelectField, StatusPill, Switch, cx, toneFor } from '../../components/ui';
 import { api } from '../../lib/api';
 import { isLeadershipRole, parseHomeroom } from '../../data/seedTeachers';
 import { useI18n } from '../../lib/i18n';
@@ -66,7 +66,7 @@ export function TeachersTab() {
             onChange={(e) => setQ(e.target.value)}
             placeholder={t('a_t_search')}
             aria-label={t('a_t_search')}
-            className="h-11 w-full rounded-md border border-border-strong bg-surface pr-3 pl-10 text-base outline-none focus:border-action focus:ring-1 focus:ring-action"
+            className="h-12 w-full rounded-control border-[1.5px] border-border-strong bg-surface pr-3 pl-10 text-base outline-none focus:border-action focus:ring-1 focus:ring-action"
           />
         </div>
         <Segmented
@@ -79,7 +79,7 @@ export function TeachersTab() {
             { value: 'smp_sma', label: t('lvl_smp') },
           ]}
         />
-        <Button size="sm" variant="secondary" icon={<MapPin className="size-4" aria-hidden />} onClick={() => setRooms(true)}>
+        <Button size="sm" variant="outline" icon={<MapPin className="size-4" aria-hidden />} onClick={() => setRooms(true)}>
           {t('a_roomsBySubject')}
         </Button>
         <Button size="sm" icon={<Plus className="size-4" aria-hidden />} onClick={() => setEditing(NEW)}>
@@ -89,30 +89,30 @@ export function TeachersTab() {
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {list.map((x) => (
-          <Card key={x.id} className={cx('flex items-start gap-3 p-4', !x.available && 'opacity-70')}>
-            <Avatar text={avatarText(x)} muted={!x.available} />
+          <Card key={x.id} className={cx('flex items-start gap-3.5 p-4 shadow-card', !x.available && 'bg-surface-page')}>
+            <Avatar text={avatarText(x)} muted={!x.available} size="lg" tone={x.level === 'sd' ? 'amber' : toneFor(x.name)} />
             <div className="min-w-0 flex-1">
-              <p className="truncate font-bold text-foreground">{x.name}</p>
+              <p className={cx('truncate font-extrabold', x.available ? 'text-foreground' : 'text-muted-foreground')}>{x.name}</p>
               <p className="truncate text-sm text-muted-foreground">
                 {x.level === 'sd'
                   ? `${t('lvl_sd')} · ${classLabel(x.homeroomClass, t)}`
                   : `${x.subject ?? '-'} · ${x.grades.length ? x.grades.join(', ') : '7–12'}`}
               </p>
               <p className="truncate text-sm text-muted-foreground">
-                <MapPin className="mr-0.5 inline size-3" aria-hidden />
+                <MapPin className="mr-1 inline size-3.5 text-action" aria-hidden />
                 {x.room ?? '-'}
                 {x.homeroomClass && x.level === 'smp_sma' && ` · ${t('a_t_homeroom')} ${x.homeroomClass}`}
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {!x.available && <StatusPill status="taken" label={t('a_t_unavailable')} />}
-                {x.isLeadership && <StatusPill status="available" label={t('t_leadership')} />}
+                {x.isLeadership && <span className="rounded-md bg-tone-blue px-2 py-0.5 text-xs font-bold text-on-tone-blue">{t('t_leadership')}</span>}
               </div>
             </div>
             <button
               type="button"
               onClick={() => setEditing(x)}
               aria-label={`${t('edit')}: ${x.name}`}
-              className="inline-flex size-10 shrink-0 items-center justify-center rounded-md text-action transition-colors duration-150 hover:bg-action-tint"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-action-tint text-action transition-colors duration-150 hover:bg-tone-blue"
             >
               <Pencil className="size-4" aria-hidden />
             </button>
@@ -174,7 +174,7 @@ function TeacherSheet({ teacher, onClose }: { teacher: Teacher; onClose: () => v
     >
       <div className="space-y-4">
         <div>
-          <span className="mb-1.5 block text-sm font-semibold text-foreground">{t('a_t_level')}</span>
+          <span className="mb-2 block text-sm font-bold text-foreground">{t('a_t_level')}</span>
           <Segmented
             label={t('a_t_level')}
             value={f.level}

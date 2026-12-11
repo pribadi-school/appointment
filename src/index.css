@@ -1,5 +1,8 @@
 /*
- * Design tokens — single source of truth:
+ * Design tokens — single source of truth. Colours, font, shadows and corner
+ * sizes of the 2026 redesign (design-reference/README.md) live here, and every
+ * page uses them through Tailwind classes (bg-action, rounded-card, …).
+ * Palette roles still follow:
  *   design-system/sekolah-pribadi-depok/MASTER.md
  * App-specific additions (status colours, live indicator, AA-safe action
  * blue, app type scale) are documented in
@@ -12,7 +15,7 @@
   /* Remove Tailwind's default palette so only brand colours exist. */
   --color-*: initial;
 
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   /* ---- MASTER.md palette ---- */
   --color-primary: #18a8fa;
@@ -23,38 +26,71 @@
   --color-gradient-end-on-dark: #4fe0da;
   --color-accent: #f26522;
   --color-on-primary: #ffffff;
-  --color-foreground: #12233c;
-  --color-foreground-alt: #1c2733;
-  --color-muted-foreground: #5a6472;
+  --color-foreground: #0f2238; /* ink */
+  --color-foreground-alt: #0f2238;
+  --color-muted-foreground: #55657a; /* muted */
   --color-surface: #ffffff;
-  --color-surface-page: #f2f5f9;
-  --color-surface-muted: #e9eef5;
-  --color-border: rgba(18, 35, 60, 0.08);
+  --color-surface-page: #f3f7fc; /* page-bg */
+  --color-surface-muted: #eef4fa; /* soft buttons, toggles */
+  --color-border: #e3eaf3; /* cards */
   --color-dark-surface: #0a0a0c;
-  --color-destructive: #dc2626;
+  --color-destructive: #b4232a; /* coral text */
   --color-white: #ffffff;
 
   /* ---- App extensions (derived from the palette above) ---- */
   /* White text on #18a8fa is 2.62:1 (fails WCAG AA). Interactive fills and
      blue text therefore use gradient-start (#0172bb, 5.09:1 with white). */
-  --color-action: var(--color-gradient-start);
-  --color-action-hover: color-mix(in srgb, var(--color-gradient-start) 80%, var(--color-foreground));
-  --color-action-tint: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
-  --color-border-strong: rgba(18, 35, 60, 0.16);
-  --color-overlay: rgba(18, 35, 60, 0.45);
+  --color-action: #0172bb; /* design "primary" */
+  --color-action-hover: #015e9a; /* primary-dark */
+  --color-action-strong: #015e9a; /* text on light blue */
+  --color-action-tint: #eaf4fb; /* primary-soft */
+  --color-border-strong: #d6e1ee; /* inputs */
+  --color-overlay: rgba(11, 34, 56, 0.5);
+
+  /* ---- 2026 redesign (design-reference/README.md) ---- */
+  --color-navy: #0b3d66; /* demo banner, QR */
+  --color-on-navy: #e6f1fa;
+  --color-hero-circle: #1a86cc; /* decorative circles, back button on blue headers */
+  --color-hero-deep: #0e64a3;
+  --color-hero-track: #3a97d4; /* steps not reached yet */
+  --color-on-hero-muted: #cfe6f6; /* small text on blue */
+  --color-on-hero-soft: #e3f0fa; /* body text on blue */
+  /* Home hero subtitle (design P1, 11 Dec 2026) */
+  --color-on-hero-subtle: #d6eaf8;
+  --color-highlight: #ffc857; /* current step, "in progress" */
+  --color-highlight-tint: #fff4dc;
+  --color-highlight-fg: #5c3a00;
+  --color-highlight-fg-soft: #6b4800;
+  /* Accent pairs (background / text) for avatars, icons, badges */
+  --color-tone-blue: #dcebff;
+  --color-on-tone-blue: #015e9a;
+  --color-tone-teal: #d5f2ee;
+  --color-on-tone-teal: #0b6f66;
+  --color-tone-amber: #ffe9c2;
+  --color-on-tone-amber: #8a5400;
+  --color-tone-violet: #eae5fd;
+  --color-on-tone-violet: #5b45b8;
+  --color-tone-coral: #fde3e1;
+  --color-on-tone-coral: #b4232a;
+  --color-tone-green: #ddf5e5;
+  --color-on-tone-green: #157a3c;
+  --color-confetti-red: #e5484d;
+  --color-confetti-violet: #8b74e8;
 
   /* Slot status colours */
   --color-status-available-bg: var(--color-surface);
   --color-status-available-fg: var(--color-gradient-start);
-  --color-status-available-border: color-mix(in srgb, var(--color-primary) 32%, var(--color-surface));
-  --color-status-taken-bg: var(--color-surface-muted);
-  --color-status-taken-fg: var(--color-muted-foreground);
+  --color-status-available-border: #cfe3f3;
+  --color-status-taken-bg: #f1f4f8;
+  --color-status-taken-fg: #6b7a8d;
+  --color-status-taken-border: #c3cedb; /* dashed */
   --color-status-progress-bg: color-mix(in srgb, var(--color-gradient-end) 14%, var(--color-surface));
   --color-status-progress-fg: var(--color-foreground);
   --color-status-progress-dot: var(--color-gradient-end);
   --color-status-done-bg: var(--color-surface-page);
   --color-status-done-fg: var(--color-muted-foreground);
-  --color-live: var(--color-gradient-end);
+  --color-live: #0e9c8f;
+  --color-status-done-dot: #3bb273;
   --color-destructive-tint: color-mix(in srgb, var(--color-destructive) 8%, var(--color-surface));
   --color-accent-tint: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
 
@@ -65,12 +101,25 @@
   --shadow-e2: none;
   --shadow-e3: none;
   --shadow-e4: 0 12px 32px -8px rgba(18, 35, 60, 0.22);
+  /* 2026 redesign: soft shadows on cards and the main button */
+  --shadow-card: 0 6px 18px rgba(11, 61, 102, 0.06);
+  --shadow-raised: 0 12px 30px rgba(11, 61, 102, 0.1);
+  --shadow-float: 0 10px 30px rgba(11, 61, 102, 0.12);
+  --shadow-action: 0 8px 18px rgba(1, 114, 187, 0.3);
+  --shadow-panel: 0 -10px 30px rgba(6, 40, 72, 0.18);
+  --shadow-menu: 0 20px 40px rgba(11, 34, 56, 0.25);
 
   /* ---- Radius (flat: tight, consistent corners) ---- */
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+  /* 2026 redesign: buttons/inputs 14–16px, cards 18–22px */
+  --radius-tile: 12px; /* small icon tiles, chips */
+  --radius-control: 14px; /* inputs, time chips */
+  --radius-button: 16px;
+  --radius-card: 20px;
+  --radius-hero: 28px; /* bottom corners of blue headers */
 
   /* ---- Motion ---- */
   --ease-standard: ease;
@@ -82,6 +131,15 @@
   --animate-sheet-up: sheet-up 240ms var(--ease-out-cubic);
   --animate-fade-in: fade-in 180ms ease;
   --animate-step-in: step-in 200ms var(--ease-out-cubic);
+}
+
+/* Home illustration colours (design P1, 11 Dec 2026). Only the SVG uses them
+   (fill="var(...)"), so they are declared static: always output, used by a class or not. */
+@theme static {
+  --color-illu-sky: #9fd3f5;
+  --color-illu-ribbon: #c73a3f;
+  --color-illu-wood: #f3d9b1;
+  --color-illu-ink: #4a2e00;
 }
 
 @keyframes shimmer {
@@ -122,7 +180,6 @@
     background: var(--color-surface-page);
     color: var(--color-foreground-alt);
     font-family: var(--font-sans);
-    font-feature-settings: 'cv11', 'ss01';
     -webkit-font-smoothing: antialiased;
   }
   h1, h2, h3 {

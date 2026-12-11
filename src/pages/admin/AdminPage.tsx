@@ -4,7 +4,7 @@
  * Everything a school staff member needs to run the day without code.
  */
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from 'react';
-import { CalendarCog, LayoutGrid, List, LogOut, QrCode, Users } from 'lucide-react';
+import { CalendarCog, LayoutGrid, List, LogOut, QrCode, ShieldCheck, Users } from 'lucide-react';
 import { Header } from '../../components/Header';
 import { useToast } from '../../components/Toast';
 import { Button, Field, Notice, cx } from '../../components/ui';
@@ -70,15 +70,20 @@ function AdminLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
   return (
     <div className="min-h-dvh">
       <Header title={t('a_title')} />
-      <main className="mx-auto max-w-md px-4 pt-8">
-        <h1 className="mb-6 text-2xl font-bold">{t('a_signInTitle')}</h1>
-        <form onSubmit={submit} className="space-y-5">
+      <main className="mx-auto max-w-md px-4 pt-8 pb-16 sm:pt-16">
+        <div className="sm:rounded-hero sm:bg-surface sm:p-9 sm:shadow-float">
+        <span className="mb-4 inline-flex size-14 items-center justify-center rounded-2xl bg-tone-coral text-on-tone-coral" aria-hidden>
+          <ShieldCheck className="size-7" />
+        </span>
+        <h1 className="mb-6 text-2xl font-extrabold">{t('a_signInTitle')}</h1>
+        <form onSubmit={submit} className="space-y-[18px]">
           <Field label={t('a_password')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           {error && <Notice tone="error">{errorText(error)}</Notice>}
           <Button type="submit" block loading={busy} disabled={!password}>
             {t('a_signIn')}
           </Button>
         </form>
+        </div>
       </main>
     </div>
   );
@@ -146,13 +151,13 @@ function AdminShell({ token, onSignOut }: { token: string; onSignOut: () => void
           title={t('a_title')}
           wide
           right={
-            <button type="button" onClick={onSignOut} aria-label={t('a_signOut')} className="inline-flex size-10 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-surface-page hover:text-foreground">
+            <button type="button" onClick={onSignOut} aria-label={t('a_signOut')} className="inline-flex size-11 items-center justify-center rounded-control bg-surface-muted text-foreground transition-colors duration-150 hover:bg-action-tint">
               <LogOut className="size-[18px]" aria-hidden />
             </button>
           }
         />
-        <nav aria-label={t('a_title')} className="no-print sticky top-16 z-30 border-b border-border-strong bg-surface sm:top-[72px]">
-          <div className="mx-auto flex max-w-[1600px] gap-1 overflow-x-auto px-4 xl:px-8" role="tablist">
+        <nav aria-label={t('a_title')} className="no-print sticky top-16 z-30 border-b border-border bg-surface sm:top-[72px]">
+          <div className="mx-auto flex max-w-[1600px] gap-1.5 overflow-x-auto px-4 py-2 xl:px-8" role="tablist">
             {tabs.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -161,9 +166,9 @@ function AdminShell({ token, onSignOut }: { token: string; onSignOut: () => void
                 aria-selected={tab === id}
                 onClick={() => setTab(id)}
                 className={cx(
-                  // Underline tabs: the selected tab gets a 2px brand-blue bar, not a floating pill.
-                  'inline-flex h-12 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm font-semibold transition-colors duration-150',
-                  tab === id ? 'border-action text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+                  // Pill tabs (design A2): the selected tab is a solid blue pill.
+                  'inline-flex h-11 shrink-0 items-center gap-2 rounded-control px-4 text-sm font-bold transition-colors duration-150',
+                  tab === id ? 'bg-action text-on-primary shadow-action' : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground',
                 )}
               >
                 <Icon className="size-4" aria-hidden />
@@ -172,7 +177,7 @@ function AdminShell({ token, onSignOut }: { token: string; onSignOut: () => void
             ))}
           </div>
         </nav>
-        <main className="mx-auto max-w-[1600px] px-4 pt-5 pb-16 xl:px-8" role="tabpanel">
+        <main className="mx-auto max-w-[1600px] px-4 pt-6 pb-16 xl:px-8" role="tabpanel">
           {tab === 'dashboard' && <Dashboard />}
           {tab === 'bookings' && <BookingsTab />}
           {tab === 'teachers' && <TeachersTab />}

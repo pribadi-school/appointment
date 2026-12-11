@@ -1,8 +1,8 @@
 /** Admin dashboard: key numbers, open/close switch and the full-detail grid (one per level). */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Check, UserX } from 'lucide-react';
+import { Ban, CalendarCheck, Check, Clock, Info, UserX } from 'lucide-react';
 import { DayTabs, defaultDay } from '../../components/DayTabs';
-import { Card, Skeleton, Switch, cx } from '../../components/ui';
+import { Card, IconTile, Skeleton, Switch, cx } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useLive, useNow } from '../../lib/live';
@@ -44,22 +44,25 @@ export function Dashboard() {
   const real = bookings.filter((b) => b.kind === 'booking');
   const totalSlots = teachers.filter((x) => x.available).reduce((n, x) => n + slotStarts(teacherSchedule(settings, x)).length, 0);
   const stats = [
-    { label: t('a_stat_booked'), value: real.length },
-    { label: t('a_stat_done'), value: real.filter((b) => b.status === 'done').length },
-    { label: t('a_stat_noShow'), value: real.filter((b) => b.status === 'no_show').length },
-    { label: t('a_stat_free'), value: Math.max(0, totalSlots - bookings.length) },
+    { label: t('a_stat_booked'), value: real.length, tone: 'blue' as const, icon: CalendarCheck },
+    { label: t('a_stat_done'), value: real.filter((b) => b.status === 'done').length, tone: 'green' as const, icon: Check },
+    { label: t('a_stat_noShow'), value: real.filter((b) => b.status === 'no_show').length, tone: 'coral' as const, icon: UserX },
+    { label: t('a_stat_free'), value: Math.max(0, totalSlots - bookings.length), tone: 'amber' as const, icon: Clock },
   ];
 
   return (
     <>
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {stats.map((s) => (
-          <Card key={s.label} className="p-4">
-            <p className="text-2xl font-extrabold text-foreground tabular-nums">{s.value}</p>
-            <p className="text-xs font-semibold text-muted-foreground">{s.label}</p>
+        {stats.map(({ label, value, tone, icon: Icon }) => (
+          <Card key={label} className="p-4 shadow-card sm:p-5">
+            <IconTile tone={tone} className="size-11 rounded-tile">
+              <Icon className="size-5" />
+            </IconTile>
+            <p className="mt-3 text-[28px] leading-8 font-extrabold text-foreground tabular-nums">{value.toLocaleString('en-US')}</p>
+            <p className="text-sm font-bold text-muted-foreground">{label}</p>
           </Card>
         ))}
-        <Card className="col-span-2 divide-y divide-border p-0 lg:col-span-1">
+        <div className="col-span-2 flex flex-col justify-center divide-y divide-hero-track rounded-card bg-action p-1 text-on-primary lg:col-span-1 [&_[role=switch][aria-checked=false]]:bg-hero-deep [&_[role=switch][aria-checked=true]]:bg-live">
           {/* One booking switch per level */}
           {LEVELS.map((level) => {
             const open = bookingOpenFor(settings, level);
@@ -68,8 +71,8 @@ export function Dashboard() {
             return (
               <div key={level} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-muted-foreground">{name}</p>
-                  <p className={cx('text-sm font-bold', open ? 'text-foreground' : 'text-destructive')}>
+                  <p className="text-xs font-semibold text-on-hero-soft">{name}</p>
+                  <p className={cx('text-sm font-extrabold', open ? 'text-on-primary' : 'text-highlight')}>
                     {open ? t('a_bookingOpen') : t('a_bookingClosed')}
                   </p>
                 </div>
@@ -81,11 +84,16 @@ export function Dashboard() {
               </div>
             );
           })}
-        </Card>
+        </div>
       </div>
 
-      <DayTabs dates={dates} value={day} onChange={setPicked} className="mb-3 sm:max-w-sm" />
-      <p className="mb-3 text-sm text-muted-foreground">{t('a_cellHint')}</p>
+      <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <DayTabs dates={dates} value={day} onChange={setPicked} className="sm:max-w-sm" />
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Info className="size-4 shrink-0 text-action" aria-hidden />
+          {t('a_cellHint')}
+        </p>
+      </div>
       <div className="space-y-6">
         {LEVELS.map((level) => {
           const list = sorted.filter((x) => x.level === level);
@@ -159,10 +167,10 @@ function LevelGrid({
 
   return (
     <section aria-label={title}>
-      <h2 className="mb-2 text-base font-bold text-foreground">
+      <h2 className="mb-2.5 text-lg font-extrabold text-foreground">
         {title} <span className="text-xs font-semibold text-muted-foreground">· {lengths.map((n) => t('minutes', { n })).join(' / ')}</span>
       </h2>
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden shadow-card">
         <div ref={scroller} className="max-h-[calc(100dvh-300px)] min-h-40 overflow-auto overscroll-contain">
           <table className="border-separate border-spacing-0 text-sm">
             <thead>
@@ -177,7 +185,7 @@ function LevelGrid({
                     data-col={i}
                     className={cx(
                       'sticky top-0 z-10 border-b border-border px-0.5 py-2 text-center text-xs font-bold tabular-nums',
-                      i === current ? 'bg-action text-on-primary' : 'bg-surface text-muted-foreground',
+                      i === current ? 'bg-highlight-tint text-highlight-fg' : 'bg-surface text-muted-foreground',
                     )}
                   >
                     {fmtTime(s)}
@@ -205,7 +213,7 @@ function LevelGrid({
                     return (
                       <Fragment key={s}>
                       {pre}
-                      <td className={cx('border-b border-border p-0.5', i === current && 'bg-action-tint')}>
+                      <td className={cx('border-b border-border p-0.5', i === current && 'bg-highlight-tint')}>
                         <button
                           type="button"
                           onClick={() => onOpen(teacher.id, s)}
@@ -213,12 +221,12 @@ function LevelGrid({
                             b ? (b.kind === 'blocked' ? t('st_blocked') : `${b.childName} ${b.childClass}`) : t('st_available')
                           }`}
                           className={cx(
-                            'flex h-9 w-14 items-center justify-center rounded-[8px] transition-[box-shadow,transform] duration-200',
-                            !b && 'bg-status-available-bg ring-1 ring-inset ring-status-available-border',
-                            b?.kind === 'blocked' && 'bg-status-taken-bg text-muted-foreground',
-                            b?.kind === 'booking' && b.status === 'booked' && 'bg-action-tint text-action',
-                            b?.kind === 'booking' && b.status === 'done' && 'bg-status-done-bg text-status-done-fg ring-1 ring-inset ring-border-strong',
-                            b?.kind === 'booking' && b.status === 'no_show' && 'bg-accent-tint text-foreground',
+                            'flex h-9 w-14 items-center justify-center rounded-[10px] transition-[box-shadow,transform] duration-200 hover:ring-2 hover:ring-action',
+                            !b && 'bg-surface ring-1 ring-inset ring-status-available-border',
+                            b?.kind === 'blocked' && 'bg-status-taken-bg text-muted-foreground ring-1 ring-inset ring-status-taken-border [--tw-ring-style:dashed]',
+                            b?.kind === 'booking' && b.status === 'booked' && 'bg-action text-on-primary',
+                            b?.kind === 'booking' && b.status === 'done' && 'bg-status-done-dot text-on-primary',
+                            b?.kind === 'booking' && b.status === 'no_show' && 'bg-tone-coral text-on-tone-coral',
                           )}
                         >
                           {cell(b)}

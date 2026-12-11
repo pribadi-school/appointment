@@ -165,16 +165,18 @@ export function BookPage({ level }: { level: Level }) {
   return (
     <div className="min-h-dvh">
       <Header />
-      <main className="mx-auto max-w-3xl px-4 pt-3 pb-36">
-        {step !== 'done' && (
-          <div ref={heading} tabIndex={-1} className="mb-6 outline-none">
-            <div className="flex items-start gap-1">
+      <main>
+      {/* Blue step header (design P2–P5). */}
+      {step !== 'done' && (
+        <div className="rounded-b-hero bg-action text-on-primary">
+          <div ref={heading} tabIndex={-1} className="mx-auto max-w-3xl px-4 pt-5 pb-6 outline-none">
+            <div className="flex items-center gap-3">
               {/* Back: step 1 returns to the level choice, later steps go back one step. */}
               {index === 0 ? (
                 <Link
                   to="/"
                   aria-label={t('changeLevel')}
-                  className="-ml-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-foreground transition-colors duration-150 hover:bg-surface"
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-hero-circle text-on-primary transition-colors duration-150 hover:bg-hero-deep"
                 >
                   <ChevronLeft className="size-6" aria-hidden />
                 </Link>
@@ -183,16 +185,16 @@ export function BookPage({ level }: { level: Level }) {
                   type="button"
                   onClick={() => window.history.back()}
                   aria-label={t('back')}
-                  className="-ml-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-foreground transition-colors duration-150 hover:bg-surface"
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-hero-circle text-on-primary transition-colors duration-150 hover:bg-hero-deep"
                 >
                   <ChevronLeft className="size-6" aria-hidden />
                 </button>
               )}
-              <div className="min-w-0 pt-0.5">
-                <p className="text-sm font-medium text-muted-foreground">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-on-hero-muted">
                   {t(level === 'sd' ? 'lvl_sd' : 'lvl_smp')} · {t('stepOf', { n: index + 1, total: STEPS.length })}
                 </p>
-                <h1 className="text-2xl leading-tight font-bold">{t(STEP_LABEL[step as Exclude<Step, 'done'>])}</h1>
+                <h1 className="text-2xl leading-[30px] font-extrabold tracking-[-0.01em] text-on-primary">{t(STEP_LABEL[step as Exclude<Step, 'done'>])}</h1>
               </div>
             </div>
             <div
@@ -201,14 +203,19 @@ export function BookPage({ level }: { level: Level }) {
               aria-valuemax={STEPS.length}
               aria-valuenow={index + 1}
               aria-valuetext={`${t('stepOf', { n: index + 1, total: STEPS.length })}: ${t(STEP_LABEL[step as Exclude<Step, 'done'>])}`}
-              className={cx('mt-4 grid gap-1', STEPS.length === 3 ? 'grid-cols-3' : 'grid-cols-4')}
+              className={cx('mt-4 grid gap-1.5', STEPS.length === 3 ? 'grid-cols-3' : 'grid-cols-4')}
             >
               {STEPS.map((s, i) => (
-                <span key={s} className={cx('h-1 rounded-full transition-colors duration-200', i <= index ? 'bg-action' : 'bg-border-strong')} />
+                <span
+                  key={s}
+                  className={cx('h-1.5 rounded-full transition-colors duration-200', i < index ? 'bg-on-primary' : i === index ? 'bg-highlight' : 'bg-hero-track')}
+                />
               ))}
             </div>
           </div>
-        )}
+        </div>
+      )}
+      <div className="mx-auto max-w-3xl px-4 pt-5 pb-36">
         {step === 'done' && <div ref={heading} tabIndex={-1} className="outline-none" />}
 
         <div key={step} className="animate-step-in">
@@ -218,6 +225,7 @@ export function BookPage({ level }: { level: Level }) {
           {step === 'confirm' && teacherId && slotStart && <ConfirmStep flow={flow} />}
           {step === 'done' && result && <DoneStep flow={flow} />}
         </div>
+      </div>
       </main>
     </div>
   );

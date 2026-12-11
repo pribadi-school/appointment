@@ -1,9 +1,9 @@
 /** Event date, slot times/length per level (SMP–SMA and SD), the booking open/close switch, the teacher PIN, and maintenance. */
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Coffee, KeyRound, LogOut, RotateCcw, Trash2, Users } from 'lucide-react';
+import { Backpack, Coffee, GraduationCap, KeyRound, LogOut, Presentation, RotateCcw, ShieldAlert, Trash2, Users } from 'lucide-react';
 import { BottomSheet } from '../../components/BottomSheet';
 import { useToast } from '../../components/Toast';
-import { Button, Card, Field, FieldError, Notice, SelectField, Switch } from '../../components/ui';
+import { Button, Card, Field, FieldError, IconTile, Notice, SelectField, Switch } from '../../components/ui';
 import { api } from '../../lib/api';
 import type { MaintenanceAction } from '../../lib/api/api';
 import { resetDemo } from '../../lib/api/demoApi';
@@ -33,21 +33,21 @@ export function SettingsTab() {
 
   return (
     <div className="space-y-5">
-      <Card className="space-y-5 p-5">
+      <Card className="space-y-5 p-5 shadow-card">
         {/* Desktop: date and the booking switch side by side, then the two levels side by side. */}
         <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
           <div className="space-y-2">
             <Field label={t('a_s_date')} type="date" value={f.eventDate} onChange={(e) => setF({ ...f, eventDate: e.target.value })} hint={t('a_s_dateNote')} />
             {valid && <p className="text-sm font-semibold text-foreground">{fmtDate(f.eventDate, lang)}</p>}
           </div>
-          <div className="divide-y divide-border rounded-md bg-surface-page lg:mt-7">
+          <div className="space-y-2 lg:mt-7">
             {/* One booking switch per level */}
             {(['smp_sma', 'sd'] as const).map((level) => {
               const key = level === 'sd' ? 'sdBookingOpen' : 'bookingOpen';
               const label = `${t('a_s_open')} · ${t(level === 'sd' ? 'lvl_sd' : 'lvl_smp')}`;
               return (
-                <div key={level} className="flex items-center justify-between gap-3 px-4 py-3">
-                  <span className="text-sm font-semibold text-foreground">{label}</span>
+                <div key={level} className="flex items-center justify-between gap-3 rounded-xl bg-surface-page px-4 py-3">
+                  <span className="text-sm font-bold text-foreground">{label}</span>
                   <Switch checked={f[key]} onChange={(v) => setF({ ...f, [key]: v })} label={label} />
                 </div>
               );
@@ -100,8 +100,13 @@ function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: S
   const sch = scheduleFor(f, level);
   const starts = sch.dayStart < sch.dayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) ? slotStarts({ ...sch, dates: undefined }) : []; // one day's slots
   return (
-    <fieldset className="space-y-4 rounded-md border border-border p-4">
-      <legend className="px-1 text-sm font-bold text-foreground">{t(level === 'sd' ? 'a_s_sdTitle' : 'a_s_smpTitle')}</legend>
+    <fieldset className="space-y-4 rounded-card border border-border p-5">
+      <legend className="flex items-center gap-2.5 px-1 text-base font-extrabold text-foreground">
+        <IconTile tone={level === 'sd' ? 'amber' : 'blue'} className="size-9 rounded-[10px]">
+          {level === 'sd' ? <Backpack className="size-[18px]" /> : <GraduationCap className="size-[18px]" />}
+        </IconTile>
+        {t(level === 'sd' ? 'a_s_sdTitle' : 'a_s_smpTitle')}
+      </legend>
       {level === 'smp_sma' && (
         <div className="space-y-2 border-b border-border pb-4">
           <Field
@@ -144,7 +149,12 @@ function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: S
       {level === 'smp_sma' && (
         // Homeroom teachers run the Student Led Conference on their own timetable.
         <div className="space-y-3 border-t border-border pt-4">
-          <p className="text-sm font-bold text-foreground">{t('a_s_slcTitle')}</p>
+          <p className="flex items-center gap-2 text-sm font-extrabold text-foreground">
+            <IconTile tone="amber" className="size-8 rounded-[10px]">
+              <Presentation className="size-4" />
+            </IconTile>
+            {t('a_s_slcTitle')}
+          </p>
           <p className="text-sm text-muted-foreground">{t('a_s_slcNote')}</p>
           <div className="grid grid-cols-2 gap-4">
             <Field
@@ -167,8 +177,10 @@ function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: S
         </div>
       )}
       <div className="space-y-3 border-t border-border pt-4">
-        <p className="flex items-center gap-1.5 text-sm font-bold text-foreground">
-          <Coffee className="size-4" aria-hidden />
+        <p className="flex items-center gap-2 text-sm font-extrabold text-foreground">
+          <IconTile tone="teal" className="size-8 rounded-[10px]">
+            <Coffee className="size-4" />
+          </IconTile>
           {t('a_s_breakTitle')}
         </p>
         <p className="text-sm text-muted-foreground">{t('a_s_breakNote')}</p>
@@ -196,7 +208,7 @@ function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: S
         {!breakValid(sch.breakStart, sch.breakEnd) && <FieldError>{t('a_s_breakBad')}</FieldError>}
       </div>
       {starts.length > 0 && (
-        <p className="rounded-md bg-action-tint px-4 py-3 text-sm text-foreground">
+        <p className="rounded-xl bg-action-tint px-4 py-3 text-sm font-bold text-action-strong">
           {t('a_s_preview', {
             n: starts.length,
             first: fmtRange(starts[0], sch.slotMinutes),
@@ -226,17 +238,28 @@ function GradeTimesCard() {
   const changed = classes.filter((x) => drafts[x.id] && JSON.stringify(drafts[x.id]) !== JSON.stringify(pick(x)));
 
   return (
-    <Card className="p-5">
-      <h2 className="text-lg font-bold text-foreground">{t('a_g_title')}</h2>
-      <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('a_g_intro')}</p>
-      <ul className="divide-y divide-border-strong">
+    <Card className="p-5 shadow-card">
+      <div className="mb-4 flex items-start gap-3">
+        <IconTile tone="amber">
+          <Users className="size-5" />
+        </IconTile>
+        <div className="min-w-0">
+          <h2 className="text-lg font-extrabold text-foreground">{t('a_g_title')}</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">{t('a_g_intro')}</p>
+        </div>
+      </div>
+      <ul className="divide-y divide-border">
         {classes.map((x) => {
           const own = drafts[x.id] ?? pick(x);
           return (
             <li key={x.id} className="py-4 first:pt-0">
-              <p className="mb-2 font-semibold text-foreground">
-                {classLabel(x.homeroomClass, t)}
-                <span className="ml-2 text-sm font-normal text-muted-foreground">{x.name}</span>
+              <p className="mb-3 flex items-center gap-3 font-extrabold text-foreground">
+                {/* Grade number drawn by CSS, so the row's text still starts with "Grade 1". */}
+                <span aria-hidden data-n={x.homeroomClass ?? '?'} className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-tone-amber text-on-tone-amber before:content-[attr(data-n)]" />
+                <span className="min-w-0">
+                  <span className="block">{classLabel(x.homeroomClass, t)}</span>
+                  <span className="block truncate text-xs font-normal text-muted-foreground">{x.name}</span>
+                </span>
               </p>
               <OwnScheduleFields settings={settings} value={own} onChange={(v) => setDrafts((d) => ({ ...d, [x.id]: v }))} />
               <div className="mt-2">
@@ -292,9 +315,16 @@ function TeacherPinCard() {
   };
 
   return (
-    <Card className="p-5">
-      <h2 className="text-lg font-bold text-foreground">{t('a_pin_title')}</h2>
-      <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('a_pin_intro')}</p>
+    <Card className="p-5 shadow-card">
+      <div className="mb-4 flex items-start gap-3">
+        <IconTile tone="violet">
+          <KeyRound className="size-5" />
+        </IconTile>
+        <div className="min-w-0">
+          <h2 className="text-lg font-extrabold text-foreground">{t('a_pin_title')}</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">{t('a_pin_intro')}</p>
+        </div>
+      </div>
       <form onSubmit={submit} className="space-y-4">
         <Field
           label={t('a_pin_new')}
@@ -377,16 +407,23 @@ function MaintenanceCard() {
   };
 
   return (
-    <Card className="p-5">
-      <h2 className="text-lg font-bold text-foreground">{t('a_m_title')}</h2>
-      <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('a_m_intro')}</p>
+    <Card className="p-5 shadow-card">
+      <div className="mb-4 flex items-start gap-3">
+        <IconTile tone="coral">
+          <ShieldAlert className="size-5" />
+        </IconTile>
+        <div className="min-w-0">
+          <h2 className="text-lg font-extrabold text-foreground">{t('a_m_title')}</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">{t('a_m_intro')}</p>
+        </div>
+      </div>
       <ul className="space-y-3">
         {ACTIONS.map((a) => (
-          <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-surface-page px-4 py-3">
+          <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-page px-4 py-3">
             <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">{t(a.hint)}</p>
             <Button
               size="sm"
-              variant={a.id === 'clear_bookings' ? 'danger' : 'secondary'}
+              variant={a.id === 'clear_bookings' ? 'coral' : 'outline'}
               icon={<a.icon className="size-4" aria-hidden />}
               onClick={() => setAction(a)}
             >

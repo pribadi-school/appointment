@@ -1,9 +1,9 @@
 /** Step 4: summary card + "Book now". Handles the "someone was faster" case. */
 import { useState, type ReactNode } from 'react';
-import { CalendarDays, Clock, MapPin, User } from 'lucide-react';
+import { CalendarDays, Clock, Info, MapPin, User } from 'lucide-react';
 import { StickyBar } from '../../components/Header';
 import { useToast } from '../../components/Toast';
-import { Avatar, Button, Card, Notice } from '../../components/ui';
+import { Button, Card, IconTile, Notice, type Tone } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
@@ -13,15 +13,13 @@ import { fmtDate, fmtRange, jakartaDate, teacherMinutes } from '../../lib/time';
 import { errorCode, type ErrorCode } from '../../lib/types';
 import type { Flow } from '../BookPage';
 
-function Row({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+function Row({ icon, tone, label, children }: { icon: ReactNode; tone: Tone; label: string; children: ReactNode }) {
   return (
-    <div className="flex items-start gap-3 py-3">
-      <span className="mt-0.5 text-muted-foreground" aria-hidden>
-        {icon}
-      </span>
+    <div className="flex items-center gap-3">
+      <IconTile tone={tone}>{icon}</IconTile>
       <div className="min-w-0 flex-1">
-        <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-        <dd className="mt-0.5 text-base font-semibold text-foreground tabular-nums">{children}</dd>
+        <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
+        <dd className="text-base font-extrabold text-foreground tabular-nums">{children}</dd>
       </div>
     </div>
   );
@@ -69,37 +67,42 @@ export function ConfirmStep({ flow }: { flow: Flow }) {
 
   return (
     <>
-      <Card className="overflow-hidden">
-        <div className="flex items-center gap-3 border-b border-border-strong p-4">
-          <Avatar text={avatarText(teacher)} size="lg" />
+      <Card className="overflow-hidden rounded-[22px] shadow-raised">
+        <div className="flex items-center gap-3.5 bg-action-tint p-[18px]">
+          <span aria-hidden className="inline-flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-surface text-[17px] font-extrabold text-action-strong">
+            {avatarText(teacher)}
+          </span>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">
+            <p className="text-xs font-bold tracking-[0.04em] text-action-strong uppercase">
               {flow.level === 'sd' ? `${t('sd_teachers')} · ${classLabel(teacher.homeroomClass, t)}` : t('c_teacher')}
             </p>
-            <p className="text-lg leading-snug font-semibold text-foreground">{teacher.name}</p>
-            {teacher.subject && <p className="text-sm text-muted-foreground">{teacher.subject}</p>}
+            <p className="text-[19px] leading-snug font-extrabold text-foreground">{teacher.name}</p>
+            {teacher.subject && <p className="text-[13px] text-muted-foreground">{teacher.subject}</p>}
           </div>
         </div>
-        <dl className="divide-y divide-border-strong px-4">
-          <Row icon={<Clock className="size-[18px]" />} label={t('c_time')}>
+        <dl className="flex flex-col gap-4 p-[18px]">
+          <Row icon={<Clock className="size-5" />} tone="blue" label={t('c_time')}>
             <span className="tabular-nums">{fmtRange(flow.slotStart, teacherMinutes(settings, teacher))}</span>
           </Row>
-          <Row icon={<CalendarDays className="size-[18px]" />} label={t('c_date')}>
+          <Row icon={<CalendarDays className="size-5" />} tone="amber" label={t('c_date')}>
             {fmtDate(jakartaDate(flow.slotStart), lang)}
           </Row>
-          <Row icon={<MapPin className="size-[18px]" />} label={t('c_room')}>
+          <Row icon={<MapPin className="size-5" />} tone="teal" label={t('c_room')}>
             {teacher.room ?? t('roomTbc')}
           </Row>
-          <Row icon={<User className="size-[18px]" />} label={t('c_for')}>
+          <Row icon={<User className="size-5" />} tone="violet" label={t('c_for')}>
             {d.childName} · {classLabel(d.childClass, t)}
-            <span className="mt-0.5 block text-sm font-normal text-muted-foreground">
+            <span className="block text-[13px] font-normal text-muted-foreground">
               {d.parentName} · {formatPhone(normalizePhone(d.phone))}
             </span>
           </Row>
         </dl>
       </Card>
 
-      <p className="mt-4 px-1 text-sm text-muted-foreground">{t('c_note')}</p>
+      <p className="mt-4 flex gap-2.5 rounded-xl bg-highlight-tint p-3.5 text-[13px] leading-5 text-highlight-fg-soft">
+        <Info className="size-5 shrink-0" aria-hidden />
+        {t('c_note')}
+      </p>
       {error && (
         <div className="mt-4">
           <Notice tone="error">{errorText(error)}</Notice>

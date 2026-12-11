@@ -6,11 +6,11 @@
  * by this teacher and the admin only, never by parents.
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Ban, Check, ChevronDown, LogOut, MapPin, MessageCircle, NotebookPen, Search, UserX } from 'lucide-react';
+import { Ban, CalendarCheck, CalendarDays, Check, ChevronDown, Clock, LogOut, MapPin, MessageCircle, NotebookPen, Search, UserX } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
 import { Header } from '../components/Header';
 import { useToast } from '../components/Toast';
-import { Avatar, Button, Card, Field, Notice, PulseDot, Skeleton, StatusPill, buttonClass, cx } from '../components/ui';
+import { Avatar, Button, Field, Notice, PulseDot, Skeleton, StatusPill, cx, toneFor } from '../components/ui';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useLive, useNow } from '../lib/live';
@@ -71,12 +71,21 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
   return (
     <div className="min-h-dvh">
       <Header title={t('nav_teacher')} />
-      <main className="mx-auto max-w-md px-4 pt-8 pb-16">
-        <h1 className="text-2xl font-bold">{t('tv_title')}</h1>
-        <p className="mt-1 mb-6 text-base text-muted-foreground">{t('tv_intro')}</p>
-        <form onSubmit={submit} className="space-y-5">
+      <main className="mx-auto max-w-md px-4 pt-8 pb-16 md:max-w-[980px] md:pt-16">
+        <div className="md:grid md:grid-cols-[1.1fr_1fr] md:overflow-hidden md:rounded-hero md:bg-surface md:shadow-float">
+        {/* Blue side panel (design T1), decorative; wide screens only. */}
+        <div aria-hidden className="relative hidden min-h-[420px] overflow-hidden bg-action md:block">
+          <div className="absolute -top-16 -right-16 size-[260px] rounded-full bg-hero-circle" />
+          <div className="absolute top-12 left-10 size-[72px] rotate-[-10deg] rounded-[20px] bg-highlight" />
+          <div className="absolute top-[110px] left-[140px] size-10 rounded-full bg-live" />
+          <div className="absolute right-6 bottom-40 size-14 rotate-[20deg] rounded-[16px] bg-confetti-violet" />
+        </div>
+        <div className="md:p-10">
+        <h1 className="text-2xl font-extrabold md:text-[28px]">{t('tv_title')}</h1>
+        <p className="mt-1 mb-6 text-sm leading-[21px] text-muted-foreground">{t('tv_intro')}</p>
+        <form onSubmit={submit} className="space-y-[18px]">
           <div>
-            <span id="tname" className="mb-1.5 block text-sm font-semibold text-foreground">
+            <span id="tname" className="mb-2 block text-sm font-bold text-foreground">
               {t('tv_name')}
             </span>
             <button
@@ -85,7 +94,7 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
               aria-haspopup="dialog"
               onClick={() => setSheet(true)}
               disabled={loading}
-              className="flex h-12 w-full items-center justify-between gap-2 rounded-md border border-border-strong bg-surface px-4 text-left transition-colors duration-150 hover:border-action"
+              className="flex h-[52px] w-full items-center justify-between gap-2 rounded-control border-[1.5px] border-border-strong bg-surface px-4 text-left transition-colors duration-150 hover:border-action"
             >
               <span id="tname-v" className={cx('truncate', teacher ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
                 {teacher?.name ?? t('tv_chooseName')}
@@ -110,6 +119,8 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
             {t('tv_signIn')}
           </Button>
         </form>
+        </div>
+        </div>
       </main>
 
       <BottomSheet open={sheet} onClose={() => setSheet(false)} title={t('tv_chooseName')}>
@@ -121,7 +132,7 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('tv_searchNames')}
             aria-label={t('tv_searchNames')}
-            className="h-11 w-full rounded-md border border-border-strong bg-surface pr-3 pl-9 text-base outline-none focus:border-action focus:ring-1 focus:ring-action"
+            className="h-12 w-full rounded-control border-[1.5px] border-border-strong bg-surface pr-3 pl-9 text-base outline-none focus:border-action focus:ring-1 focus:ring-action"
           />
         </div>
         <ul className="-mx-2">
@@ -134,9 +145,9 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
                   setSheet(false);
                   setError(null);
                 }}
-                className={cx('flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-surface-page', x.id === teacherId && 'bg-action-tint')}
+                className={cx('flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-surface-page', x.id === teacherId && 'bg-action-tint')}
               >
-                <Avatar text={avatarText(x)} size="sm" muted={!x.available} />
+                <Avatar text={avatarText(x)} size="sm" muted={!x.available} tone={x.level === 'sd' ? 'amber' : toneFor(x.name)} />
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold text-foreground">{x.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">
@@ -251,26 +262,51 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
     <div className="min-h-dvh">
       <Header title={t('nav_teacher')} />
       <main className="mx-auto max-w-3xl px-4 pt-5 pb-16">
-        <Card className="mb-5 p-4">
-          <div className="flex items-start gap-3">
-            <Avatar text={avatarText(teacher)} size="lg" />
+        {/* Blue teacher card (design T2). */}
+        <section className="relative mb-4 overflow-hidden rounded-[24px] bg-action p-5 text-on-primary">
+          <div aria-hidden className="absolute -top-20 -right-16 size-[200px] rounded-full bg-hero-circle" />
+          <div className="relative flex items-start gap-3.5">
+            <span aria-hidden className="inline-flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-surface text-lg font-extrabold text-action-strong">
+              {avatarText(teacher)}
+            </span>
             <div className="min-w-0 flex-1">
-              <h1 className="text-lg leading-snug font-bold">{teacher?.name}</h1>
-              <p className="flex items-center gap-1 text-sm text-muted-foreground">
+              <h1 className="text-xl leading-snug font-extrabold text-on-primary">{teacher?.name}</h1>
+              <p className="mt-0.5 flex items-center gap-1 text-sm text-on-hero-soft">
                 <MapPin className="size-3.5" aria-hidden />
                 {teacher?.room ?? t('roomTbc')}
               </p>
-              <p className="mt-0.5 text-sm font-semibold text-foreground">{t('tv_summary', { booked: real.length, done: doneCount })}</p>
+              <p className="mt-0.5 text-sm font-bold text-on-primary">{t('tv_summary', { booked: real.length, done: doneCount })}</p>
             </div>
           </div>
           {/* In the teacher's own card (not the crowded phone header), on its own row. */}
-          <div className="mt-3 flex justify-end border-t border-border-strong pt-3">
-            <button type="button" onClick={onSignOut} className={cx(buttonClass('secondary', 'sm'), 'whitespace-nowrap')}>
+          <div className="relative mt-3 flex justify-end">
+            <button type="button" onClick={onSignOut} className="inline-flex min-h-11 items-center gap-2 rounded-control bg-hero-deep px-4 text-sm font-bold whitespace-nowrap text-on-primary transition-colors duration-150 hover:bg-navy">
               <LogOut className="size-4" aria-hidden />
               {t('tv_signOut')}
             </button>
           </div>
-        </Card>
+        </section>
+
+        {bookings && settings && (
+          <div className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {[
+              { label: t('a_stat_booked'), value: real.length, tone: 'bg-tone-blue text-on-tone-blue', icon: CalendarCheck },
+              { label: t('a_stat_done'), value: real.filter((b) => b.status === 'done').length, tone: 'bg-tone-green text-on-tone-green', icon: Check },
+              { label: t('a_stat_noShow'), value: real.filter((b) => b.status === 'no_show').length, tone: 'bg-tone-coral text-on-tone-coral', icon: UserX },
+              { label: t('a_stat_free'), value: Math.max(0, starts.length - (bookings?.length ?? 0)), tone: 'bg-tone-amber text-on-tone-amber', icon: Clock },
+            ].map(({ label, value, tone, icon: Icon }) => (
+              <div key={label} className={cx('flex items-center gap-3 rounded-2xl px-3.5 py-3', tone)}>
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-surface">
+                  <Icon className="size-[18px]" aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xl leading-6 font-extrabold tabular-nums">{value}</span>
+                  <span className="block truncate text-xs font-bold">{label}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
 
         {error && <Notice tone="error" action={<Button size="sm" variant="ghost" onClick={fetchSchedule}>{t('retry')}</Button>}>{errorText(error)}</Notice>}
 
@@ -291,7 +327,8 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
               return (
                 <Fragment key={s}>
                 {newDay && (
-                  <li className={cx('px-1 pb-1 text-sm font-bold text-foreground', i > 0 && 'pt-4')}>
+                  <li className={cx('flex items-center gap-2 px-1 pb-1 text-base font-extrabold text-foreground', i > 0 && 'pt-4')}>
+                    <CalendarDays className="size-[18px] text-on-tone-amber" aria-hidden />
                     <h2>{fmtDate(day, lang)}</h2>
                   </li>
                 )}
@@ -304,17 +341,18 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                   ref={isNow ? currentRow : undefined}
                   aria-current={isNow ? 'time' : undefined}
                   className={cx(
-                    'flex items-start gap-3 rounded-lg border bg-surface px-3 transition-colors duration-150',
-                    b?.kind === 'booking' ? 'py-3' : 'py-2',
-                    isNow ? 'border-2 border-gradient-end' : 'border-border-strong',
+                    'flex items-start gap-3 border bg-surface transition-colors duration-150',
+                    b?.kind === 'booking' ? 'rounded-[20px] p-3.5 shadow-card' : 'rounded-control px-3.5 py-2.5',
+                    isNow ? 'border-2 border-live ring-4 ring-tone-teal' : 'border-border',
                     past && !isNow && 'opacity-75',
                   )}
                 >
-                  <div className="w-[62px] shrink-0 pt-0.5">
-                    <p className={cx('text-base font-extrabold tabular-nums', isNow ? 'text-foreground' : 'text-action')}>{fmtRange(s, minutes).split(' – ')[0]}</p>
+                  <div className={cx('w-[66px] shrink-0', b?.kind === 'booking' ? 'rounded-xl bg-action-tint py-2 text-center' : 'pt-0.5')}>
+                    <p className={cx('font-extrabold tabular-nums', b?.kind === 'booking' ? 'text-lg' : 'text-base', isNow ? 'text-foreground' : 'text-action-strong')}>{fmtRange(s, minutes).split(' – ')[0]}</p>
+                    {b?.kind === 'booking' && <p className="text-[11px] font-semibold text-muted-foreground tabular-nums">– {fmtRange(s, minutes).split(' – ')[1]}</p>}
                     {isNow && (
-                      <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold text-foreground uppercase">
-                        <PulseDot /> {t('tv_now')}
+                      <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-live px-2 py-0.5 text-[10px] font-extrabold text-on-primary uppercase">
+                        <PulseDot className="[&_span]:bg-on-primary" /> {t('tv_now')}
                       </p>
                     )}
                   </div>
@@ -329,12 +367,13 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                       </p>
                     ) : (
                       <>
-                        <p className="font-bold text-foreground">
-                          {b.childName} <span className="font-semibold text-muted-foreground">· {classLabel(b.childClass, t)}</span>
+                        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-extrabold text-foreground">
+                          {b.childName}
+                          <span className="rounded-md bg-tone-violet px-1.5 py-0.5 text-[11px] font-extrabold text-on-tone-violet">{classLabel(b.childClass, t)}</span>
                         </p>
                         <p className="text-sm text-muted-foreground">{b.parentName}</p>
                         {b.phone ? (
-                          <a href={waLink(b.phone)} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-action hover:underline" aria-label={`${t('tv_chat')}: ${formatPhone(b.phone)}`}>
+                          <a href={waLink(b.phone)} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-8 items-center gap-1 text-sm font-bold text-on-tone-green hover:underline" aria-label={`${t('tv_chat')}: ${formatPhone(b.phone)}`}>
                             <MessageCircle className="size-3.5" aria-hidden />
                             {formatPhone(b.phone)}
                           </a>
@@ -344,10 +383,10 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                         <div className="mt-2.5 flex flex-wrap items-center gap-2">
                           {b.status === 'booked' ? (
                             <>
-                              <Button size="sm" onClick={() => setStatus(b, 'done')} disabled={pending === b.id} icon={<Check className="size-4" aria-hidden />}>
+                              <Button size="sm" variant="whatsapp" onClick={() => setStatus(b, 'done')} disabled={pending === b.id} icon={<Check className="size-4" aria-hidden />}>
                                 {t('tv_done')}
                               </Button>
-                              <Button size="sm" variant="secondary" onClick={() => setStatus(b, 'no_show')} disabled={pending === b.id} icon={<UserX className="size-4" aria-hidden />}>
+                              <Button size="sm" variant="coral" onClick={() => setStatus(b, 'no_show')} disabled={pending === b.id} icon={<UserX className="size-4" aria-hidden />}>
                                 {t('tv_noShow')}
                               </Button>
                             </>
@@ -359,7 +398,7 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                               </Button>
                             </>
                           )}
-                          <Button size="sm" variant="ghost" onClick={() => setNoteFor(b)} icon={<NotebookPen className="size-4" aria-hidden />}>
+                          <Button size="sm" variant="outline" onClick={() => setNoteFor(b)} icon={<NotebookPen className="size-4" aria-hidden />}>
                             {t('tv_notes')}
                           </Button>
                         </div>
@@ -367,7 +406,7 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                           <button
                             type="button"
                             onClick={() => setNoteFor(b)}
-                            className="mt-2.5 block w-full rounded-md border border-border-strong bg-surface-page px-3 py-2 text-left text-sm whitespace-pre-line text-foreground transition-colors duration-150 hover:border-action"
+                            className="mt-2.5 block w-full rounded-xl border border-transparent bg-highlight-tint px-3 py-2 text-left text-sm whitespace-pre-line text-foreground transition-colors duration-150 hover:border-action"
                           >
                             {notes[b.id]}
                           </button>
@@ -427,7 +466,7 @@ function NoteSheet({
         maxLength={2000}
         rows={6}
         placeholder={t('tv_notesPh')}
-        className="w-full resize-y rounded-md border border-border-strong bg-surface px-4 py-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus:border-action focus:ring-1 focus:ring-action"
+        className="w-full resize-y rounded-control border-[1.5px] border-border-strong bg-surface px-4 py-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus:border-action focus:ring-1 focus:ring-action"
       />
     </BottomSheet>
   );

@@ -9,7 +9,7 @@ export function BreakMarker({ range, className }: { range: [number, number]; cla
   return (
     <p
       className={cx(
-        'flex items-center justify-center gap-2 rounded-md border border-dashed border-border-strong bg-surface-page px-3 py-2',
+        'flex items-center justify-center gap-2 rounded-control border border-dashed border-border-strong bg-surface-page px-3 py-2',
         'text-sm font-semibold text-muted-foreground tabular-nums',
         className,
       )}

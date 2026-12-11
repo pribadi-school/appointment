@@ -3,9 +3,9 @@
  * The homeroom teacher (Student Led Conference) must be booked before any other teacher.
  */
 import { useMemo, useState } from 'react';
-import { Check, ChevronRight, Lock, MapPin, Search, X } from 'lucide-react';
+import { Check, ChevronRight, Lock, MapPin, Presentation, Search, X } from 'lucide-react';
 import { StickyBar } from '../../components/Header';
-import { Avatar, Notice, Skeleton, StatusPill, cx } from '../../components/ui';
+import { Avatar, Skeleton, StatusPill, cx, toneFor } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { useAvailableCounts } from '../../lib/slots';
@@ -43,7 +43,7 @@ export function TeacherStep({ flow }: { flow: Flow }) {
 
   return (
     <>
-      <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-border-strong bg-surface px-4 py-2.5 text-sm">
+      <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3.5 py-2 text-[13px]">
         <p className="min-w-0 text-muted-foreground">
           {t('t_for', { cls: flow.details.childClass })} · <span className="font-semibold text-foreground">{flow.details.childName}</span>
           {multiDay && flow.day && <> · <span className="font-semibold text-foreground">{fmtDay(flow.day, lang)}</span></>}
@@ -58,11 +58,15 @@ export function TeacherStep({ flow }: { flow: Flow }) {
       </div>
 
       {slcPending && slcTeacher && (
-        <div className="mb-4">
-          <Notice tone="info">
-            <span className="block font-semibold">{t('slc_title')}</span>
-            {t('slc_first', { teacher: slcTeacher.name })}
-          </Notice>
+        // Required first step: yellow callout (design P3).
+        <div role="status" className="mb-4 flex gap-3 rounded-[18px] bg-highlight-tint p-4">
+          <span aria-hidden className="inline-flex size-10 shrink-0 items-center justify-center rounded-tile bg-highlight text-highlight-fg">
+            <Presentation className="size-5" />
+          </span>
+          <span className="flex flex-col gap-1">
+            <span className="text-[15px] leading-5 font-extrabold text-highlight-fg">{t('slc_title')}</span>
+            <span className="text-[13px] leading-[19px] text-highlight-fg-soft">{t('slc_first', { teacher: slcTeacher.name })}</span>
+          </span>
         </div>
       )}
 
@@ -74,7 +78,7 @@ export function TeacherStep({ flow }: { flow: Flow }) {
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('t_searchPh')}
           aria-label={t('t_searchPh')}
-          className="h-12 w-full rounded-md border border-border-strong bg-surface pr-12 pl-11 text-base outline-none placeholder:text-muted-foreground focus:border-action focus:ring-1 focus:ring-action [&::-webkit-search-cancel-button]:hidden"
+          className="h-[50px] w-full rounded-control border-[1.5px] border-border-strong bg-surface pr-12 pl-11 text-[15px] outline-none placeholder:text-muted-foreground focus:border-action focus:ring-1 focus:ring-action [&::-webkit-search-cancel-button]:hidden"
         />
         {query && (
           <button
@@ -91,22 +95,25 @@ export function TeacherStep({ flow }: { flow: Flow }) {
       {loading ? (
         <div className="space-y-2">
           {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-[72px] rounded-lg" />
+            <Skeleton key={i} className="h-[72px] rounded-[18px]" />
           ))}
         </div>
       ) : groups.length === 0 ? (
         <p className="py-10 text-center text-muted-foreground">{t('t_noResults', { q: query })}</p>
       ) : (
-        <div className="space-y-7">
+        <div className="space-y-5">
           {groups.map((g) => {
             const featured = g.key === 'homeroom';
             return (
               <section key={g.key} aria-labelledby={`g-${g.key}`}>
-                <h2 id={`g-${g.key}`} className="mb-2 px-1 text-sm font-bold text-foreground">
+                <h2
+                  id={`g-${g.key}`}
+                  className={cx('mb-2 px-1 text-xs font-bold tracking-[0.04em] uppercase', featured ? 'text-action' : 'text-muted-foreground')}
+                >
                   {g.title}
                 </h2>
-                {/* One grouped list per section, rows separated by hairlines (native list pattern). */}
-                <ul className={cx('divide-y divide-border-strong overflow-hidden rounded-lg border bg-surface', featured ? 'border-action' : 'border-border-strong')}>
+                {/* One card per teacher; the homeroom teacher stands out (design P3). */}
+                <ul className="space-y-2">
                   {g.teachers.map((teacher) => {
                     const left = counts.get(teacher.id) ?? 0;
                     const booked = bookedWith.get(teacher.id);
@@ -119,14 +126,22 @@ export function TeacherStep({ flow }: { flow: Flow }) {
                           onClick={() => choose(teacher)}
                           aria-disabled={isLocked || undefined}
                           className={cx(
-                            'flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors duration-150',
-                            isLocked ? 'cursor-not-allowed opacity-60' : 'hover:bg-surface-page active:bg-surface-muted',
+                            'flex w-full items-start gap-3 bg-surface text-left transition-colors duration-150',
+                            featured ? 'rounded-card border-2 border-action p-4 shadow-[0_10px_24px_rgba(1,114,187,0.14)]' : 'rounded-[18px] border border-border p-3.5',
+                            isLocked ? 'cursor-not-allowed' : 'hover:border-action active:bg-surface-page',
                           )}
                         >
-                          <Avatar text={initials(teacher.name)} muted={left === 0 && booked === undefined} />
+                          <Avatar
+                            text={initials(teacher.name)}
+                            size={featured ? 'xl' : 'md'}
+                            tone={toneFor(teacher.name)}
+                            muted={left === 0 && booked === undefined}
+                          />
                           <span className="min-w-0 flex-1">
-                            <span className="block text-base leading-snug font-semibold text-foreground">{teacher.name}</span>
-                            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+                            <span className={cx('block font-extrabold text-foreground', featured ? 'text-[17px] leading-[22px]' : 'text-[15px] leading-5')}>
+                              {teacher.name}
+                            </span>
+                            <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] leading-[18px] text-muted-foreground">
                               {teacher.subject && <span>{teacher.subject}</span>}
                               {teacher.subject && teacher.room && <span aria-hidden>·</span>}
                               {teacher.room && (
@@ -143,7 +158,7 @@ export function TeacherStep({ flow }: { flow: Flow }) {
                                   .map((r) => r.trim())
                                   .filter(Boolean)
                                   .map((r) => (
-                                    <span key={r} className="inline-flex items-center rounded-sm bg-accent-tint px-2 py-0.5 text-xs font-semibold text-foreground">
+                                    <span key={r} className="inline-flex items-center rounded-md bg-tone-amber px-2 py-0.5 text-[11px] font-bold text-on-tone-amber">
                                       {r}
                                     </span>
                                   ))}
@@ -151,31 +166,39 @@ export function TeacherStep({ flow }: { flow: Flow }) {
                             )}
                             {isSlc && (
                               <span className="mt-2 flex">
-                                <span className="inline-flex items-center rounded-sm bg-action-tint px-2 py-0.5 text-xs font-semibold text-action">{t('slc_badge')}</span>
+                                <span className="inline-flex items-center rounded-md bg-action-tint px-2 py-1 text-xs font-extrabold text-action-strong">{t('slc_badge')}</span>
                               </span>
                             )}
                             <span className="mt-2 block">
                               {isLocked ? (
-                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+                                <span className="inline-flex items-center gap-1 rounded-lg bg-status-taken-bg px-2 py-1 text-[11px] font-bold text-muted-foreground">
                                   <Lock className="size-3.5" aria-hidden />
                                   {t('slc_locked')}
                                 </span>
                               ) : booked !== undefined ? (
-                                <span className="inline-flex items-center gap-1 rounded-sm bg-action-tint px-2 py-0.5 text-xs font-semibold text-action">
+                                <span className="inline-flex items-center gap-1 rounded-md bg-tone-blue px-2 py-1 text-xs font-bold text-on-tone-blue">
                                   <Check className="size-3.5" aria-hidden />
                                   {t('t_bookedAt', { time: bookedLabel(booked) })}
                                 </span>
                               ) : left === 0 ? (
                                 <StatusPill status="taken" label={t('t_full')} />
                               ) : (
-                                <span className="text-xs font-semibold text-action">{t('t_left', { n: left })}</span>
+                                <span className="inline-flex rounded-md bg-tone-teal px-2 py-0.5 text-xs font-extrabold text-on-tone-teal">{t('t_left', { n: left })}</span>
                               )}
                             </span>
                           </span>
                           {isLocked ? (
-                            <Lock className="mt-3 size-5 shrink-0 text-muted-foreground" aria-hidden />
+                            <Lock className="mt-2.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
                           ) : (
-                            <ChevronRight className="mt-3 size-5 shrink-0 text-muted-foreground" aria-hidden />
+                            <span
+                              aria-hidden
+                              className={cx(
+                                'mt-1 inline-flex size-9 shrink-0 items-center justify-center rounded-tile',
+                                featured ? 'bg-action text-on-primary' : 'bg-surface-page text-action',
+                              )}
+                            >
+                              <ChevronRight className="size-5" />
+                            </span>
                           )}
                         </button>
                       </li>

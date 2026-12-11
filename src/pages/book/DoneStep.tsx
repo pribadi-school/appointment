@@ -2,26 +2,38 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { CalendarCheck, MessageCircle, Plus } from 'lucide-react';
-import { Button, Card, buttonClass } from '../../components/ui';
+import { Avatar, Button, Card, buttonClass, cx, toneFor } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { normalizePhone } from '../../lib/phone';
-import { classLabel } from '../../lib/teachers';
+import { avatarText, classLabel } from '../../lib/teachers';
 import { fmtDay, fmtTime, jakartaDate, levelDates } from '../../lib/time';
 import { scheduleMessage, waLink } from '../../lib/whatsapp';
 import type { Flow } from '../BookPage';
 
-/** Flat success mark: solid brand circle, the check draws in once (static under reduced motion). */
+/** Success mark: green check in a soft ring, the check draws in once (static under reduced motion). */
 export function SuccessMark() {
   return (
-    <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-action" aria-hidden>
-      <svg viewBox="0 0 24 24" className="size-9" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
-        <path className="check-draw text-on-primary" d="M5 12.5l4.5 4.5L19 7.5" />
-      </svg>
+    <div className="mx-auto flex size-24 items-center justify-center rounded-full bg-tone-teal" aria-hidden>
+      <div className="flex size-[72px] items-center justify-center rounded-full bg-live">
+        <svg viewBox="0 0 24 24" className="size-10" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+          <path className="check-draw text-on-primary" d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      </div>
     </div>
   );
 }
+
+/** Still confetti around the success mark (decoration only; it doesn't move). */
+const CONFETTI = [
+  'left-[18%] top-[30px] size-3 rounded-full bg-highlight',
+  'right-[18%] top-5 h-[22px] w-2.5 rotate-[30deg] rounded bg-live',
+  'left-[10%] top-[120px] h-[18px] w-2 -rotate-[20deg] rounded bg-confetti-red',
+  'right-[12%] top-[110px] size-3.5 rounded-full bg-confetti-violet',
+  'left-[5%] top-[60px] size-2.5 rotate-45 rounded-[3px] bg-action',
+  'right-[5%] top-[150px] h-5 w-[9px] rotate-[60deg] rounded bg-highlight',
+];
 
 export function DoneStep({ flow }: { flow: Flow }) {
   const { t, lang } = useI18n();
@@ -44,34 +56,49 @@ export function DoneStep({ flow }: { flow: Flow }) {
   const day = settings && levelDates(settings, teacher.level).length > 1 ? fmtDay(jakartaDate(slot), lang) : null;
 
   return (
-    <div className="pt-4 text-center">
-      <SuccessMark />
-      <h1 className="mt-4 text-2xl font-bold">{t('done_title')}</h1>
-      <p className="mx-auto mt-2 max-w-sm text-base text-muted-foreground" role="status">
+    <div className="text-center">
+      <div className="relative pt-5 pb-2">
+        {CONFETTI.map((c) => (
+          <span key={c} aria-hidden className={`absolute ${c}`} />
+        ))}
+        <SuccessMark />
+        <h1 className="mt-4 text-[30px] leading-9 font-extrabold tracking-[-0.02em]">{t('done_title')}</h1>
+      </div>
+      <p className="mx-auto mt-1 max-w-[300px] text-[15px] leading-[22px] text-muted-foreground" role="status">
         {t('done_sub', { time: (day ? `${day} · ` : '') + fmtTime(slot), room: teacher.room ?? t('roomTbc') })}
       </p>
 
-      <Card className="mx-auto mt-6 max-w-sm p-4 text-left">
-        <p className="text-base leading-snug font-semibold text-foreground">{teacher.name}</p>
-        <p className="text-sm text-muted-foreground">
-          {teacher.subject ?? t('sd_teachers')} · <span className="font-semibold text-foreground">{flow.details.childName}</span> (
-          {classLabel(flow.details.childClass, t)})
-        </p>
-        <div className="mt-4 flex items-end justify-between border-t border-border-strong pt-4">
+      {/* Ticket: teacher on top, a torn-paper line, then code and time (design P6). */}
+      <Card className="mx-auto mt-5 max-w-sm overflow-hidden rounded-[22px] text-left shadow-raised">
+        <div className="flex items-center gap-3 p-[18px]">
+          <Avatar text={avatarText(teacher)} size="lg" tone={teacher.level === 'sd' ? 'amber' : toneFor(teacher.name)} />
+          <div className="min-w-0">
+            <p className="text-base leading-snug font-extrabold text-foreground">{teacher.name}</p>
+            <p className="text-[13px] text-muted-foreground">
+              {teacher.subject ?? t('sd_teachers')} · <span className="font-bold text-foreground">{flow.details.childName}</span> (
+              {classLabel(flow.details.childClass, t)})
+            </p>
+          </div>
+        </div>
+        <div aria-hidden className="relative mx-[18px] border-t-2 border-dashed border-border">
+          <span className="absolute -top-[11px] -left-[30px] size-5 rounded-full bg-surface-page" />
+          <span className="absolute -top-[11px] -right-[30px] size-5 rounded-full bg-surface-page" />
+        </div>
+        <div className="flex items-end justify-between gap-3 bg-surface p-[18px]">
           <div>
-            <p className="text-sm text-muted-foreground">{t('done_code')}</p>
-            <p className="font-mono text-2xl font-bold tracking-[0.2em] text-foreground" data-testid="booking-code">
+            <p className="text-xs font-semibold text-muted-foreground">{t('done_code')}</p>
+            <p className="font-mono text-[26px] font-extrabold tracking-[0.18em] text-foreground" data-testid="booking-code">
               {flow.result.code}
             </p>
           </div>
-          <div className="text-right">
-            {day && <p className="text-sm font-semibold text-muted-foreground">{day}</p>}
-            <p className="text-2xl font-bold text-action tabular-nums">{fmtTime(slot)}</p>
+          <div className="flex flex-col items-center rounded-control bg-action px-3.5 py-2 text-on-primary">
+            {day && <p className="text-[11px] font-bold text-on-hero-muted">{day}</p>}
+            <p className="text-[22px] leading-[26px] font-extrabold tabular-nums">{fmtTime(slot)}</p>
           </div>
         </div>
       </Card>
 
-      <div className="mx-auto mt-8 flex max-w-sm flex-col gap-3">
+      <div className="mx-auto mt-5 flex max-w-sm flex-col gap-3">
         <Button
           icon={<Plus className="size-5" aria-hidden />}
           block
@@ -89,12 +116,12 @@ export function DoneStep({ flow }: { flow: Flow }) {
           target="_blank"
           rel="noopener noreferrer"
           aria-disabled={!wa}
-          className={buttonClass('secondary', 'md', true)}
+          className={buttonClass('whatsapp', 'md', true)}
         >
           <MessageCircle className="size-5" aria-hidden />
           {t('done_wa')}
         </a>
-        <Link to="/my" className={buttonClass('ghost', 'md', true)}>
+        <Link to="/my" className={cx(buttonClass('ghost', 'md', true), 'min-h-12')}>
           <CalendarCheck className="size-5" aria-hidden />
           {t('done_view')}
         </Link>

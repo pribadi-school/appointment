@@ -61,8 +61,8 @@ test('admin: book a walk-in, block a break, export, edit a teacher, change setti
   await expect(page.getByRole('button', { name: 'Save', exact: true })).not.toHaveAttribute('aria-busy');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await page.goto('/');
-  await expect(page.getByRole('link', { name: /Junior – Senior High School.*Booking closed/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Primary School/ })).not.toContainText('Booking closed');
+  await expect(page.getByRole('link', { name: /Junior – Senior.*Booking closed/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Primary/ })).not.toContainText('Booking closed');
   await page.goto('/smp-sma');
   await expect(page.getByText('Booking is closed')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
@@ -153,7 +153,7 @@ test('admin: times per grade, e.g. Grade 1 in 10-minute slots; parents see them'
   await page.getByLabel('Child’s name').fill('Kecil');
   await page.getByRole('button', { name: /Child’s class/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Grade 1', exact: true }).click();
-  await expect(page.getByText('· 10 min')).toBeVisible();
+  await expect(page.getByText('10 min', { exact: true })).toBeVisible(); // slot length tile
   await page.getByLabel('WhatsApp number').fill('0812 9000 0001');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('button', { name: '08.10, Available' })).toBeVisible();

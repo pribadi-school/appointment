@@ -1,9 +1,9 @@
 /** Printable QR poster linking to the parent booking page. */
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Copy, Printer } from 'lucide-react';
+import { CalendarCheck, Copy, GraduationCap, LayoutGrid, Printer, Tv, User } from 'lucide-react';
 import { SchoolLogo } from '../../components/Header';
-import { Button, Card } from '../../components/ui';
+import { Button, Card, IconTile } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
@@ -34,35 +34,56 @@ export function QrTab() {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,480px)_1fr]">
       {/* The poster: the only thing printed from this tab */}
-      <Card className="qr-poster p-8 text-center">
-        <SchoolLogo className="mx-auto h-16" />
-        <p className="mt-5 text-sm font-bold text-foreground">{t('appName')}</p>
-        <h2 className="mt-1 text-2xl font-extrabold">{t('a_qr_title')}</h2>
-        {settings && <p className="mt-1 text-base font-semibold text-accent">{fmtDates(levelDates(settings, 'smp_sma'), lang)}</p>}
-        <div className="mx-auto mt-6 w-full max-w-[300px] [&_svg]:h-auto [&_svg]:w-full" role="img" aria-label={`QR: ${url}`} dangerouslySetInnerHTML={{ __html: svg }} />
-        <p className="mt-4 font-mono text-sm font-semibold break-all text-foreground">{url}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{t('a_qr_sub')}</p>
+      {/* Blue top band (design A6); colours kept when printed. */}
+      <Card className="qr-poster relative overflow-hidden rounded-[28px] text-center shadow-float [print-color-adjust:exact]">
+        <div className="absolute inset-x-0 top-0 h-[240px] bg-action" aria-hidden>
+          <div className="absolute -top-14 -left-14 size-[150px] rounded-full bg-hero-circle" />
+          <div className="absolute top-7 right-7 size-12 rotate-12 rounded-[14px] bg-highlight" />
+        </div>
+        <div className="relative px-6 pt-7 pb-8">
+          <span className="inline-block rounded-2xl bg-surface px-5 py-3">
+            <SchoolLogo className="h-12" />
+          </span>
+          <p className="mt-4 text-xs font-extrabold tracking-wider text-on-hero-soft uppercase">{t('appName')}</p>
+          <h2 className="mt-1 text-[26px] leading-tight font-extrabold text-on-primary">{t('a_qr_title')}</h2>
+          <div
+            className="mx-auto mt-5 w-full max-w-[280px] rounded-[24px] bg-surface p-4 shadow-float [&_svg]:h-auto [&_svg]:w-full"
+            role="img"
+            aria-label={`QR: ${url}`}
+            dangerouslySetInnerHTML={{ __html: svg }}
+          />
+          {settings && (
+            <p className="mt-5 inline-block rounded-xl bg-highlight-tint px-3.5 py-1.5 text-base font-extrabold text-highlight-fg-soft">
+              {fmtDates(levelDates(settings, 'smp_sma'), lang)}
+            </p>
+          )}
+          <p className="mt-3 font-mono text-sm font-bold break-all text-foreground">{url}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('a_qr_sub')}</p>
+        </div>
       </Card>
 
-      <div className="no-print space-y-4">
+      <div className="no-print space-y-3">
         <Button icon={<Printer className="size-4" aria-hidden />} onClick={() => window.print()}>
           {t('a_qr_print')}
         </Button>
         {[
-          { label: t('nav_book'), link: url },
-          { label: t('a_qr_now'), link: `${origin}/now` },
-          { label: t('a_qr_board'), link: `${origin}/board` },
-          { label: t('a_qr_teacher'), link: `${origin}/teacher` },
-          { label: t('nav_mySchedule'), link: `${origin}/my` },
+          { label: t('nav_book'), link: url, tone: 'blue' as const, icon: CalendarCheck },
+          { label: t('a_qr_now'), link: `${origin}/now`, tone: 'teal' as const, icon: Tv },
+          { label: t('a_qr_board'), link: `${origin}/board`, tone: 'amber' as const, icon: LayoutGrid },
+          { label: t('a_qr_teacher'), link: `${origin}/teacher`, tone: 'violet' as const, icon: GraduationCap },
+          { label: t('nav_mySchedule'), link: `${origin}/my`, tone: 'green' as const, icon: User },
         ].map((x) => (
-          <Card key={x.link} className="flex items-center gap-3 p-4">
+          <Card key={x.link} className="flex items-center gap-3.5 p-4 shadow-card">
+            <IconTile tone={x.tone}>
+              <x.icon className="size-5" />
+            </IconTile>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-foreground">{x.label}</p>
               <a href={x.link} target="_blank" rel="noreferrer" className="block truncate text-sm text-action hover:underline">
                 {x.link}
               </a>
             </div>
-            <Button size="sm" variant="ghost" icon={<Copy className="size-4" aria-hidden />} onClick={() => copy(x.link)}>
+            <Button size="sm" variant="secondary" icon={<Copy className="size-4" aria-hidden />} onClick={() => copy(x.link)}>
               {t('a_copy')}
             </Button>
           </Card>

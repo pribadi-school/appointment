@@ -18,9 +18,9 @@ export function LiveIndicator({ className }: { className?: string }) {
       aria-label={connected ? `${t('live')}. ${t('liveHelp')}` : t('reconnecting')}
       title={connected ? t('liveHelp') : t('reconnecting')}
     >
-      <span className="relative inline-flex size-2" aria-hidden>
+      <span className="relative mr-1 inline-flex size-2.5" aria-hidden>
         {connected && <span className="absolute inline-flex size-full rounded-full bg-live animate-live-ping" />}
-        <span className={cx('relative inline-flex size-2 rounded-full', connected ? 'bg-live' : 'bg-muted-foreground')} />
+        <span className={cx('relative inline-flex size-2.5 rounded-full', connected ? 'bg-live ring-4 ring-tone-teal' : 'bg-muted-foreground')} />
       </span>
       {/* On phones only the dot shows (the label is in aria-label), to leave room for the menu. */}
       <span className="hidden sm:inline">{connected ? t('live') : t('reconnecting')}</span>
@@ -31,7 +31,7 @@ export function LiveIndicator({ className }: { className?: string }) {
 export function LangToggle() {
   const { lang, setLang, t } = useI18n();
   return (
-    <div role="group" aria-label={t('langLabel')} className="inline-flex rounded-md border border-border-strong p-0.5 text-xs font-bold">
+    <div role="group" aria-label={t('langLabel')} className="inline-flex rounded-tile bg-surface-muted p-[3px] text-[13px] font-bold">
       {(['en', 'id'] as const).map((l) => (
         <button
           key={l}
@@ -41,8 +41,8 @@ export function LangToggle() {
           aria-label={l === 'en' ? 'English' : 'Bahasa Indonesia'}
           onClick={() => setLang(l)}
           className={cx(
-            'h-9 min-w-10 rounded-sm px-2 transition-[background-color,color] duration-150',
-            lang === l ? 'bg-action text-on-primary' : 'text-muted-foreground hover:bg-surface-page hover:text-foreground',
+            'h-[38px] min-w-11 rounded-[10px] px-2 transition-[background-color,color] duration-150',
+            lang === l ? 'bg-action text-on-primary' : 'text-muted-foreground hover:text-foreground',
           )}
         >
           {l.toUpperCase()}
@@ -70,10 +70,10 @@ export function Header({ title, right, wide }: { title?: string; right?: ReactNo
   return (
     <>
       {api.mode === 'demo' && (
-        <div className="no-print bg-foreground px-4 py-1.5 text-center text-[12px] font-medium text-on-primary">{t('demoBanner')}</div>
+        <div className="no-print bg-navy px-4 py-2 text-center text-[12px] leading-4 font-medium text-on-navy">{t('demoBanner')}</div>
       )}
-      <header className="no-print sticky top-0 z-40 border-b border-border-strong bg-surface">
-        <div className={cx('mx-auto flex h-16 items-center gap-3 px-4 sm:h-[72px] sm:gap-5 sm:px-6', wide ? 'max-w-[1600px]' : 'max-w-3xl')}>
+      <header className="no-print sticky top-0 z-40 border-b border-border bg-surface">
+        <div className={cx('mx-auto flex h-16 items-center gap-2 px-4 sm:h-[72px] sm:gap-5 sm:px-6', wide ? 'max-w-[1600px]' : 'max-w-3xl')}>
           <Link to="/" className="flex min-w-0 items-center gap-3 rounded-md py-2" aria-label={`${t('school')}, ${t('appName')}`}>
             <SchoolLogo className="h-7 sm:h-8" />
             {/* Sub-pages (Live board, Admin …) show their name next to the logo from tablet width up. */}
@@ -115,8 +115,8 @@ export function StickyBar({ children, backTo, onBack }: { children?: ReactNode; 
     </button>
   ) : null;
   return (
-    <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border-strong bg-surface pt-3">
-      <div className="mx-auto flex max-w-3xl gap-2 px-4 pb-safe">
+    <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface pt-3.5">
+      <div className="mx-auto flex max-w-3xl gap-2.5 px-4 pb-safe">
         {back}
         {children && <div className="min-w-0 flex-1">{children}</div>}
       </div>

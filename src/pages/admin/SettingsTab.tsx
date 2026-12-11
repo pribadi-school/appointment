@@ -28,15 +28,22 @@ export function SettingsTab() {
   const changed = JSON.stringify(f) !== JSON.stringify(settings);
 
   return (
-    <div className="max-w-xl space-y-5">
+    <div className="space-y-5">
       <Card className="space-y-5 p-5">
-        <Field label={t('a_s_date')} type="date" value={f.eventDate} onChange={(e) => setF({ ...f, eventDate: e.target.value })} hint={t('a_s_dateNote')} />
-        {valid && <p className="-mt-2 text-sm font-semibold text-foreground">{fmtDate(f.eventDate, lang)}</p>}
-        <LevelTimes level="smp_sma" f={f} setF={setF} />
-        <LevelTimes level="sd" f={f} setF={setF} />
-        <div className="flex items-center justify-between gap-3 rounded-md bg-surface-page px-4 py-3">
-          <span className="text-sm font-semibold text-foreground">{t('a_s_open')}</span>
-          <Switch checked={f.bookingOpen} onChange={(v) => setF({ ...f, bookingOpen: v })} label={t('a_s_open')} />
+        {/* Desktop: date and the booking switch side by side, then the two levels side by side. */}
+        <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+          <div className="space-y-2">
+            <Field label={t('a_s_date')} type="date" value={f.eventDate} onChange={(e) => setF({ ...f, eventDate: e.target.value })} hint={t('a_s_dateNote')} />
+            {valid && <p className="text-sm font-semibold text-foreground">{fmtDate(f.eventDate, lang)}</p>}
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-md bg-surface-page px-4 py-3 lg:mt-7">
+            <span className="text-sm font-semibold text-foreground">{t('a_s_open')}</span>
+            <Switch checked={f.bookingOpen} onChange={(v) => setF({ ...f, bookingOpen: v })} label={t('a_s_open')} />
+          </div>
+        </div>
+        <div className="grid gap-5 lg:grid-cols-2">
+          <LevelTimes level="smp_sma" f={f} setF={setF} />
+          <LevelTimes level="sd" f={f} setF={setF} />
         </div>
         <Button
           block
@@ -52,11 +59,13 @@ export function SettingsTab() {
         </Button>
       </Card>
 
-      <GradeTimesCard />
-
-      <TeacherPinCard />
-
-      <MaintenanceCard />
+      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+        <GradeTimesCard />
+        <div className="space-y-5">
+          <TeacherPinCard />
+          <MaintenanceCard />
+        </div>
+      </div>
 
       {api.mode === 'demo' && (
         <Button variant="ghost" icon={<RotateCcw className="size-4" aria-hidden />} onClick={resetDemo}>

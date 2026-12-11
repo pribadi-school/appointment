@@ -113,7 +113,7 @@ export function HomePage() {
 
             <Link
               to="/my"
-              className="mt-3.5 flex min-h-11 items-center justify-center gap-2 text-[15px] font-bold text-action-strong underline underline-offset-4 hover:text-action"
+              className="mt-3.5 flex min-h-11 items-center justify-center gap-2 text-[15px] font-bold text-action-strong hover:text-action"
             >
               <CalendarCheck className="size-[18px]" aria-hidden />
               {t('home_booked')}

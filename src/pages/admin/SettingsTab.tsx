@@ -84,6 +84,7 @@ const breakValid = (a: string | null | undefined, b: string | null | undefined) 
 function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: Settings) => void }) {
   const { t } = useI18n();
   const keys = level === 'sd' ? (['sdDayStart', 'sdDayEnd', 'sdSlotMinutes'] as const) : (['dayStart', 'dayEnd', 'slotMinutes'] as const);
+  const pauseKey = level === 'sd' ? 'sdPauseMinutes' : 'pauseMinutes';
   const brkKeys = level === 'sd' ? (['sdBreakStart', 'sdBreakEnd'] as const) : (['breakStart', 'breakEnd'] as const);
   const sch = scheduleFor(f, level);
   const starts = sch.dayStart < sch.dayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) ? slotStarts(sch) : [];
@@ -103,6 +104,17 @@ function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: S
           label: t('minutes', { n: m }),
         }))}
       />
+      <div>
+        <SelectField
+          label={t('a_s_pause')}
+          value={String(sch.pauseMinutes)}
+          onChange={(v) => setF({ ...f, [pauseKey]: Number(v) })}
+          options={[...new Set([0, 1, 2, 3, 5, 10, 15, sch.pauseMinutes])]
+            .sort((a, b) => a - b)
+            .map((m) => ({ value: String(m), label: m === 0 ? t('a_s_pauseNone') : t('minutes', { n: m }) }))}
+        />
+        <p className="mt-1.5 text-sm text-muted-foreground">{t('a_s_pauseNote')}</p>
+      </div>
       <div className="space-y-3 border-t border-border pt-4">
         <p className="flex items-center gap-1.5 text-sm font-bold text-foreground">
           <Coffee className="size-4" aria-hidden />

@@ -18,6 +18,8 @@ export type Settings = {
   breakEnd: string | null; // "10:15"
   sdBreakStart: string | null; // "09:30" — SD has its own break, or null
   sdBreakEnd: string | null; // "09:45"
+  pauseMinutes: number; // 0–30: SMP–SMA transition pause between slots
+  sdPauseMinutes: number; // 0–30: SD's
 };
 
 export type Teacher = {

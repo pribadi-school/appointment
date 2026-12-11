@@ -15,8 +15,9 @@ export const jakartaTime = (date: string, time: string) => Date.parse(`${date}T$
 
 /**
  * One level's (or teacher's) day: SMP–SMA and SD have their own times, slot
- * lengths and break. With a slot count the day is
- * that many slots (skipping the break), otherwise it runs until dayEnd.
+ * lengths, break and transition pause (minutes between one slot's end and the
+ * next one's start). With a slot count the day is that many slots (skipping
+ * the break), otherwise it runs until dayEnd.
  */
 export type Schedule = {
   eventDate: string;
@@ -25,22 +26,24 @@ export type Schedule = {
   slotMinutes: number;
   breakStart: string | null;
   breakEnd: string | null;
+  pauseMinutes: number;
   slotCount?: number | null;
 };
 
 export function scheduleFor(s: Settings, level: Level): Schedule {
   return level === 'sd'
-    ? { eventDate: s.eventDate, dayStart: s.sdDayStart, dayEnd: s.sdDayEnd, slotMinutes: s.sdSlotMinutes, breakStart: s.sdBreakStart ?? null, breakEnd: s.sdBreakEnd ?? null }
-    : { eventDate: s.eventDate, dayStart: s.dayStart, dayEnd: s.dayEnd, slotMinutes: s.slotMinutes, breakStart: s.breakStart ?? null, breakEnd: s.breakEnd ?? null };
+    ? { eventDate: s.eventDate, dayStart: s.sdDayStart, dayEnd: s.sdDayEnd, slotMinutes: s.sdSlotMinutes, breakStart: s.sdBreakStart ?? null, breakEnd: s.sdBreakEnd ?? null, pauseMinutes: s.sdPauseMinutes ?? 0 }
+    : { eventDate: s.eventDate, dayStart: s.dayStart, dayEnd: s.dayEnd, slotMinutes: s.slotMinutes, breakStart: s.breakStart ?? null, breakEnd: s.breakEnd ?? null, pauseMinutes: s.pauseMinutes ?? 0 };
 }
 
 /**
  * Slot starts in minutes after midnight. Slots run from `start`, `len` long,
  * until `end` (or for `count` slots when count is set). A slot that would
  * touch the break [brk[0], brk[1]) is skipped and the run continues at the
- * break's end. Shared with the server (teacherSlotOk), so both agree.
+ * break's end. `gap` minutes of transition pause follow each slot (none is
+ * added after the break). Shared with the server (teacherSlotOk), so both agree.
  */
-export function slotMinuteList(start: number, len: number, end: number | null, count: number | null, brk: [number, number] | null): number[] {
+export function slotMinuteList(start: number, len: number, end: number | null, count: number | null, brk: [number, number] | null, gap = 0): number[] {
   const out: number[] = [];
   if (!(len > 0)) return out;
   let t = start;
@@ -50,7 +53,7 @@ export function slotMinuteList(start: number, len: number, end: number | null, c
       continue;
     }
     out.push(t);
-    t += len;
+    t += len + gap;
   }
   return out;
 }
@@ -92,7 +95,7 @@ export function teacherSchedule(s: Settings, t: OwnSchedule): Schedule {
   let dayEnd = lvl.dayEnd;
   if (slotCount) {
     // Counted day: ends when its last slot ends (later by the break, if the break falls inside it).
-    const list = slotMinuteList(toMin(dayStart), slotMinutes, null, slotCount, breakMinutes(lvl));
+    const list = slotMinuteList(toMin(dayStart), slotMinutes, null, slotCount, breakMinutes(lvl), lvl.pauseMinutes);
     dayEnd = toHhmm(list.length ? list[list.length - 1] + slotMinutes : toMin(dayStart));
   }
   return { ...lvl, dayStart, dayEnd, slotMinutes, slotCount };
@@ -132,7 +135,7 @@ export const overlaps = (a: number, aMin: number, b: number, bMin: number) => a 
 /** All slot start times (epoch ms) for one level's or teacher's day, skipping the break. */
 export function slotStarts(s: Schedule): number[] {
   const day = jakartaTime(s.eventDate, '00:00');
-  return slotMinuteList(toMin(s.dayStart), s.slotMinutes, toMin(s.dayEnd), s.slotCount ?? null, breakMinutes(s)).map((m) => day + m * MINUTE);
+  return slotMinuteList(toMin(s.dayStart), s.slotMinutes, toMin(s.dayEnd), s.slotCount ?? null, breakMinutes(s), s.pauseMinutes ?? 0).map((m) => day + m * MINUTE);
 }
 
 const timeFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

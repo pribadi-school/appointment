@@ -43,7 +43,7 @@ function freshDb(): Db {
   const settings: Settings = {
     eventDate: demoEventDate(), dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
     sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null,
-    sdBreakStart: null, sdBreakEnd: null,
+    sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0,
   };
   const db: Db = { settings, teachers, bookings: [], sessions: [] };
   // Pre-fill some bookings so the board looks like a real morning.
@@ -86,7 +86,8 @@ function demoBooking(teacher: Teacher, slotStart: number, child: string, n: numb
 
 function read(): Db {
   const db = load<Db | null>(KEYS.demoDb, null);
-  if (db) return db;
+  // Older saved demo data has no pause settings yet: no pause.
+  if (db) return { ...db, settings: { ...db.settings, pauseMinutes: db.settings.pauseMinutes ?? 0, sdPauseMinutes: db.settings.sdPauseMinutes ?? 0 } };
   const fresh = freshDb();
   save(KEYS.demoDb, fresh);
   return fresh;
@@ -466,6 +467,8 @@ export function createDemoApi(): Api {
       session(db, token, 'admin');
       const bad = (start: string, end: string, len: number) => start >= end || len < 5 || len > 60;
       if (bad(s.dayStart, s.dayEnd, s.slotMinutes) || bad(s.sdDayStart, s.sdDayEnd, s.sdSlotMinutes)) throw new AppError('INVALID_INPUT');
+      const pauseOk = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 30;
+      if (!pauseOk(s.pauseMinutes) || !pauseOk(s.sdPauseMinutes)) throw new AppError('INVALID_INPUT');
       // Each level's break: both empty, or start < end on 5-minute steps (same rule as the server).
       const pair = (a: string | null | undefined, b: string | null | undefined) => {
         const brk = [a, b].map((v) => v?.trim() || null);

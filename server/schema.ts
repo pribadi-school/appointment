@@ -149,6 +149,9 @@ export const MIGRATIONS: Step[][] = [
 
   // 3 — SD's own break
   [addColumn('settings', 'sd_break_start', 'TIME NULL'), addColumn('settings', 'sd_break_end', 'TIME NULL')],
+
+  // 4 — each level's transition pause: minutes between one slot's end and the next one's start
+  [addColumn('settings', 'pause_minutes', 'SMALLINT NOT NULL DEFAULT 0'), addColumn('settings', 'sd_pause_minutes', 'SMALLINT NOT NULL DEFAULT 0')],
 ];
 
 /** Creates/updates the tables. Returns how many migrations were applied. */

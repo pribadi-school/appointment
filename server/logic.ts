@@ -81,6 +81,7 @@ type SettingsRow = Row & {
   event_date: string; day_start: string; day_end: string; slot_minutes: number; booking_open: number;
   sd_day_start: string; sd_day_end: string; sd_slot_minutes: number;
   break_start: string | null; break_end: string | null; sd_break_start: string | null; sd_break_end: string | null;
+  pause_minutes: number; sd_pause_minutes: number;
 };
 type TeacherRow = Row & {
   id: string; level: string; available: number; slot_count: number | null; day_start: string | null; slot_minutes: number | null;
@@ -104,6 +105,8 @@ export const toSettings = (r: SettingsRow): Settings => ({
   breakEnd: hhmm(r.break_end),
   sdBreakStart: hhmm(r.sd_break_start),
   sdBreakEnd: hhmm(r.sd_break_end),
+  pauseMinutes: Number(r.pause_minutes ?? 0),
+  sdPauseMinutes: Number(r.sd_pause_minutes ?? 0),
 });
 
 export const toTeacher = (r: Row): Teacher => ({
@@ -153,7 +156,8 @@ const teacherMinutes = (s: SettingsRow, t: Grid) => t.slot_minutes ?? (t.level =
  * Is this the start of one of this teacher's slots on the event day? The
  * level gives the day (start, end, slot length); a teacher can override the
  * first slot, the length and the number of slots (null = until the level's end).
- * Nothing starts in (or runs into) the level's break. Same helper as the browser.
+ * Nothing starts in (or runs into) the level's break; the level's transition
+ * pause follows each slot. Same helper as the browser.
  */
 export function teacherSlotOk(s: SettingsRow, t: Grid, slotMs: number): boolean {
   const local = new Date(slotMs + TZ_OFFSET_MS).toISOString(); // 'YYYY-MM-DDTHH:MM:SS.mmmZ' in WIB
@@ -166,7 +170,8 @@ export function teacherSlotOk(s: SettingsRow, t: Grid, slotMs: number): boolean 
   const brk = breakMinutes(
     sd ? { breakStart: hhmm(s.sd_break_start), breakEnd: hhmm(s.sd_break_end) } : { breakStart: hhmm(s.break_start), breakEnd: hhmm(s.break_end) },
   );
-  return slotMinuteList(dStart, len, dEnd, t.slot_count, brk).includes(tMin);
+  const gap = Number((sd ? s.sd_pause_minutes : s.pause_minutes) ?? 0);
+  return slotMinuteList(dStart, len, dEnd, t.slot_count, brk, gap).includes(tMin);
 }
 
 /** SD: '1'…'6'; SMP–SMA: '7A'…'12Z'. */
@@ -671,10 +676,12 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       const times = [x.dayStart, x.dayEnd, x.sdDayStart, x.sdDayEnd].map(str);
       const okDate = DATE_RE.test(str(x.eventDate)) && !Number.isNaN(Date.parse(str(x.eventDate) + 'T00:00:00Z'));
       const len = (v: unknown) => Number.isInteger(v) && (v as number) >= 5 && (v as number) <= 60;
+      const pause = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 30;
       if (
         !okDate || !times.every((t) => TIME_RE.test(t)) ||
         minutes(times[0]) >= minutes(times[1]) || minutes(times[2]) >= minutes(times[3]) ||
-        !len(x.slotMinutes) || !len(x.sdSlotMinutes)
+        !len(x.slotMinutes) || !len(x.sdSlotMinutes) ||
+        !pause(x.pauseMinutes) || !pause(x.sdPauseMinutes)
       ) fail('INVALID_INPUT');
       // Each level's break: both empty (no break), or start < end, on 5-minute steps.
       const breakPair = (a: unknown, b: unknown) => {
@@ -693,8 +700,8 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
         await c.query(
           `UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?,
              sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?,
-             sd_break_start = ?, sd_break_end = ?, updated_at = ? WHERE id = 1`,
-          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], sqlTime(clock())],
+             sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, updated_at = ? WHERE id = 1`,
+          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], x.pauseMinutes, x.sdPauseMinutes, sqlTime(clock())],
         );
         const s = await settingsRow(c);
         const all = await rows<BookingRow & Grid>(

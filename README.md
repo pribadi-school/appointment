@@ -37,6 +37,11 @@ level:
   09.30–09.45. No slot runs into it; slots carry on from its end. A level
   with a fixed end time keeps that end (fewer slots); an SD grade with its
   own number of slots keeps them all (its day ends later).
+- **Transition pause** (optional, Event settings, 0–30 min per level): a
+  gap after every slot so the room can change over, e.g. 10-minute slots
+  with a 2-minute pause start 09.00, 09.12, 09.24… Slots keep their length;
+  after the break the next slot starts right at its end. Same rule for a
+  fixed end time (fewer slots) and a counted day (ends later).
 
 ---
 
@@ -177,7 +182,8 @@ the starting list from step 4). Delete the file from your computer too.
 ### 6. Before the day (from the Admin page, no code)
 
 1. **Event settings**: set the event date, and the first/last slot times and
-   slot length for SMP–SMA and for SD, and each level's break if any.
+   slot length for SMP–SMA and for SD, and each level's transition pause
+   and break if any.
    Booking can be opened and closed here or on the dashboard.
 2. **Teachers → Rooms by subject**: replace the placeholder room names with
    the real ones. You can also edit any single teacher's room. SD classes

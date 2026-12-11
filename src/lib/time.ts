@@ -89,7 +89,11 @@ export function breakOf(s: Schedule & { sdBreakStart?: never }): [number, number
 }
 
 /** What a teacher can override about their level's day (each null = the level's). */
-export type OwnSchedule = { level: Level; slotCount: number | null; dayStart?: string | null; slotMinutes?: number | null };
+export type OwnSchedule = { level: Level; slotCount: number | null; dayStart?: string | null; slotMinutes?: number | null; homeroomClass?: string | null };
+
+/** SMP–SMA homeroom teachers run the Student Led Conference on their own timetable (when set). */
+export const slcTimes = (s: Settings, t: OwnSchedule) =>
+  t.level === 'smp_sma' && t.homeroomClass && s.slcStart && s.slcMinutes ? { start: s.slcStart, minutes: s.slcMinutes } : null;
 
 const toMin = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number);
@@ -104,8 +108,10 @@ const toHhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')
  */
 export function teacherSchedule(s: Settings, t: OwnSchedule): Schedule {
   const lvl = scheduleFor(s, t.level);
-  const dayStart = t.dayStart ?? lvl.dayStart;
-  const slotMinutes = t.slotMinutes ?? lvl.slotMinutes;
+  // Own times win, then the Student Led Conference times (SMP–SMA homeroom teachers), then the level's.
+  const slc = slcTimes(s, t);
+  const dayStart = t.dayStart ?? slc?.start ?? lvl.dayStart;
+  const slotMinutes = t.slotMinutes ?? slc?.minutes ?? lvl.slotMinutes;
   const slotCount = t.slotCount || null;
   let dayEnd = lvl.dayEnd;
   if (slotCount) {

@@ -27,7 +27,8 @@ export function SettingsTab() {
   // Each level's break: both empty, or both set with start < end.
   const breakOk = breakValid(f.breakStart, f.breakEnd) && breakValid(f.sdBreakStart, f.sdBreakEnd);
   const secondOk = !f.smpSecondDate || (/^\d{4}-\d{2}-\d{2}$/.test(f.smpSecondDate) && f.smpSecondDate !== f.eventDate);
-  const valid = f.dayStart < f.dayEnd && f.sdDayStart < f.sdDayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) && breakOk && secondOk;
+  const slcOk = (f.slcStart === null) === (f.slcMinutes === null);
+  const valid = slcOk && f.dayStart < f.dayEnd && f.sdDayStart < f.sdDayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) && breakOk && secondOk;
   const changed = JSON.stringify(f) !== JSON.stringify(settings);
 
   return (
@@ -105,11 +106,6 @@ function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: S
             <p className="text-sm font-semibold text-foreground">{fmtDate(f.smpSecondDate, lang)}</p>
           )}
           {f.smpSecondDate === f.eventDate && <FieldError>{t('a_s_secondSame')}</FieldError>}
-          {f.smpSecondDate && (
-            <Button variant="ghost" size="sm" onClick={() => setF({ ...f, smpSecondDate: null })}>
-              {t('a_s_secondClear')}
-            </Button>
-          )}
         </div>
       )}
       <div className="grid grid-cols-2 gap-4">
@@ -136,6 +132,31 @@ function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: S
         />
         <p className="mt-1.5 text-sm text-muted-foreground">{t('a_s_pauseNote')}</p>
       </div>
+      {level === 'smp_sma' && (
+        // Homeroom teachers run the Student Led Conference on their own timetable.
+        <div className="space-y-3 border-t border-border pt-4">
+          <p className="text-sm font-bold text-foreground">{t('a_s_slcTitle')}</p>
+          <p className="text-sm text-muted-foreground">{t('a_s_slcNote')}</p>
+          <div className="grid grid-cols-2 gap-4">
+            <Field
+              label={t('a_s_start')}
+              type="time"
+              step={300}
+              value={f.slcStart ?? ''}
+              disabled={!f.slcMinutes}
+              onChange={(e) => setF({ ...f, slcStart: e.target.value || null })}
+            />
+            <SelectField
+              label={t('a_s_length')}
+              value={String(f.slcMinutes ?? 0)}
+              onChange={(v) => setF({ ...f, slcMinutes: Number(v) || null, slcStart: Number(v) ? (f.slcStart ?? '08:00') : null })}
+              options={[...new Set([0, 10, 15, 20, 30, f.slcMinutes ?? 0])]
+                .sort((a, b) => a - b)
+                .map((m) => ({ value: String(m), label: m === 0 ? t('a_s_slcSame') : t('minutes', { n: m }) }))}
+            />
+          </div>
+        </div>
+      )}
       <div className="space-y-3 border-t border-border pt-4">
         <p className="flex items-center gap-1.5 text-sm font-bold text-foreground">
           <Coffee className="size-4" aria-hidden />

@@ -21,6 +21,8 @@ export type Settings = {
   pauseMinutes: number; // 0–30: SMP–SMA transition pause between slots
   sdPauseMinutes: number; // 0–30: SD's
   smpSecondDate: string | null; // "2026-12-18" — SMP–SMA also runs on this day (SD: eventDate only), or null
+  slcStart: string | null; // "08:00" — SMP–SMA homeroom teachers (Student Led Conference) start here…
+  slcMinutes: number | null; // 15 — …with slots this long; null = same as the other SMP–SMA teachers
 };
 
 export type Teacher = {
@@ -115,6 +117,7 @@ export const ERROR_CODES = [
   'PARENT_TOO_CLOSE',
   'HOMEROOM_FIRST',
   'CANCEL_OTHERS_FIRST',
+  'ONE_DAY',
   'NETWORK',
   'UNKNOWN',
 ] as const;

@@ -155,6 +155,9 @@ export const MIGRATIONS: Step[][] = [
 
   // 5 — SMP–SMA's optional second day (SD runs on event_date only)
   [addColumn('settings', 'smp_second_date', 'DATE NULL')],
+
+  // 6 — SMP–SMA homeroom teachers' own timetable (Student Led Conference); NULL = like the others
+  [addColumn('settings', 'slc_start', "TIME NULL DEFAULT '08:00:00'"), addColumn('settings', 'slc_minutes', 'SMALLINT NULL DEFAULT 15')],
 ];
 
 /** Creates/updates the tables. Returns how many migrations were applied. */

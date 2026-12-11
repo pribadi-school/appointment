@@ -28,9 +28,17 @@ The choice is remembered on each device.
 level:
 - **SMP–SMA** (grades 7–12): parents choose a teacher by subject, then a time
   (10-minute slots from 08.30 by default).
-  - **Two days** (optional, Event settings → SMP–SMA "second day"): e.g.
-    18 and 19 December. Every SMP–SMA teacher has the same times on both
-    days; parents pick the day above the times. SD stays on the event date.
+  - **Two days** (Event settings → SMP–SMA "second day"): e.g. 18 and 19
+    December. Parents choose **one** day in step 1 ("Which day will you
+    come?"); all of a child's SMP–SMA consultations are on that day (once
+    the child has a booking, its day is fixed; a sibling may come on the
+    other day). Every SMP–SMA teacher has the same times on both days. SD
+    stays on the event date.
+  - **Student Led Conference timetable** (Event settings, SMP–SMA box):
+    every SMP–SMA homeroom teacher has its own start and slot length,
+    08.00 and 15 minutes by default, until the level's end time. Other
+    teachers keep the SMP–SMA times (10 minutes). A homeroom teacher has
+    one timetable, so a subject booking with them is 15 minutes too.
   - **Student Led Conference first**: a parent must book the child's
     homeroom teacher before any other SMP–SMA teacher (those are optional).
     Other teachers show a lock until then. While the child has other

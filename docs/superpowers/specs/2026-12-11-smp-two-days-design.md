@@ -38,3 +38,15 @@ recommended answers were taken (marked *default*).
 - Parents only (admin can book walk-ins in any order). New error `HOMEROOM_FIRST`.
 
 Shared pure rules live in `src/lib/rules.ts` (used by the server and demo).
+
+## Update (same day): one day per parent, SLC timetable
+Asked: "parents choose 18 or 19 December, not optional"; "the Student Led
+Conference is 15 minutes starting at 08.00, basic appointment 10 minutes".
+Approved design:
+- Parents choose their day in step 1 (required when SMP–SMA has two days);
+  the time step shows that day only (the day switch is gone for parents).
+  All of a child's SMP–SMA bookings are on one day (`ONE_DAY`, parents
+  only); a child with a booking has that day fixed. Siblings may differ.
+- `settings.slc_start` / `slc_minutes` (migration 6, default 08:00 / 15;
+  NULL = like the other teachers) apply to every SMP–SMA homeroom teacher
+  (`homeroom_class` set). Order: teacher's own times → SLC → level.

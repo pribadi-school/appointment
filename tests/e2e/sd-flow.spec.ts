@@ -106,19 +106,19 @@ test('SD (English): class → 15-minute time from 08.00 → confirm → booked',
   expect(text).toContain('08.30 – 08.45');
   expect(text).toContain('Grade 3');
 
-  // The same parent books an SMP–SMA child: 08.40 overlaps the SD 08.30–08.45 slot.
+  // The same parent books an SMP–SMA child on the SD day (Saturday): the homeroom teacher's
+  // 15-minute 08.30 slot overlaps the SD 08.30–08.45 slot.
   await page.goto('/smp-sma');
   await page.getByLabel('Child’s name').fill('Raka Pratama');
   await page.getByRole('button', { name: /Child’s class/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: '8B', exact: true }).click();
+  await page.getByRole('group', { name: 'Which day will you come?' }).getByRole('button').last().click();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: /Yusri Ramadhan/ }).first().click();
-  // SMP–SMA's first day has no SD (earliest free time preselected); the SD booking is on the event date.
-  await expect(page.getByRole('button', { name: '08.30, Selected' })).toBeVisible();
-  await page.getByRole('group', { name: 'Day' }).getByRole('button').last().click();
+  await expect(page.getByRole('button', { name: '08.00, Selected' })).toBeVisible(); // earliest free time
   await expect(page.getByRole('button', { name: '08.30, You’re booked' })).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.getByRole('button', { name: '08.40, You’re booked' })).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.getByRole('button', { name: '08.50, Available' })).toBeVisible(); // SD is next door: no walking rule
+  await expect(page.getByRole('button', { name: '08.15, Available' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '08.45, Available' })).toBeVisible(); // SD is next door: no walking rule
 
   // My schedule shows the SD booking with its 15-minute range.
   await page.goto('/my');

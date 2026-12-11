@@ -23,6 +23,7 @@ export function save(key: string, value: unknown) {
 export const KEYS = {
   lang: 'ptc.lang',
   parent: 'ptc.parent',
+  parentDay: 'ptc.parentDay', // SMP–SMA: the day the parent chose ("2026-12-18")
   teacherSession: 'ptc.teacherSession',
   lastTeacher: 'ptc.lastTeacher',
   /** Old phone-only teacher notes (uploaded to the server once, then removed). */

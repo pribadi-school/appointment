@@ -1,8 +1,7 @@
 /** Step 3: slot chips for the chosen teacher. Taken slots animate in live. */
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, MapPin } from 'lucide-react';
+import { useEffect, useMemo, useRef } from 'react';
+import { CalendarDays, Check, MapPin } from 'lucide-react';
 import { BreakMarker, breakBetween } from '../../components/BreakMarker';
-import { DayTabs } from '../../components/DayTabs';
 import { StickyBar } from '../../components/Header';
 import { useToast } from '../../components/Toast';
 import { Avatar, Button, Card, Notice, Skeleton, cx } from '../../components/ui';
@@ -11,7 +10,7 @@ import { useLive } from '../../lib/live';
 import { useTeacherSlots, type SlotView } from '../../lib/slots';
 import { avatarText, classLabel } from '../../lib/teachers';
 import { parentClash } from '../../lib/rules';
-import { breakOf, fmtDay, fmtTime, hourOf, jakartaDate, levelDates, teacherMinutes, teacherSchedule } from '../../lib/time';
+import { breakOf, fmtDate, fmtDay, fmtTime, hourOf, jakartaDate, levelDates, teacherMinutes, teacherSchedule } from '../../lib/time';
 import type { Flow } from '../BookPage';
 
 type ChipState = 'available' | 'selected' | 'taken' | 'busy' | 'tooClose' | 'passed';
@@ -52,7 +51,11 @@ export function TimeStep({ flow }: { flow: Flow }) {
     return flow.slotStart === s.start ? 'selected' : 'available';
   };
 
-  const bookable = slots.filter((s) => s.state === 'available' && !busyAt.has(s.start));
+  // SMP–SMA's two days: only the parent's day (chosen in step 1, or the day of the child's other bookings).
+  const dates = settings && teacher ? levelDates(settings, teacher.level) : [];
+  const day = flow.day ?? dates[0] ?? '';
+  const daySlots = useMemo(() => slots.filter((s) => jakartaDate(s.start) === day), [slots, day]);
+  const bookable = daySlots.filter((s) => s.state === 'available' && !busyAt.has(s.start));
 
   // Smart default: preselect the earliest free time (once).
   useEffect(() => {
@@ -70,18 +73,6 @@ export function TimeStep({ flow }: { flow: Flow }) {
       flow.setSlotStart(null);
     }
   }, [slots, busyAt, flow, toast, t]);
-
-  // SMP–SMA runs on two days: one day's times at a time. Starts on the selected
-  // time's day, else the first day with a free time.
-  const dates = settings && teacher ? levelDates(settings, teacher.level) : [];
-  const [pickedDay, setDay] = useState<string | null>(null);
-  const day =
-    (pickedDay && dates.includes(pickedDay) && pickedDay) ||
-    (flow.slotStart && jakartaDate(flow.slotStart)) ||
-    (bookable[0] && jakartaDate(bookable[0].start)) ||
-    dates[0] ||
-    '';
-  const daySlots = useMemo(() => slots.filter((s) => jakartaDate(s.start) === day), [slots, day]);
 
   // Slots grouped by hour; a new group (after a break marker) where the break falls.
   const brk = settings && teacher && day ? breakOf({ ...teacherSchedule(settings, teacher), eventDate: day }) : null;
@@ -136,7 +127,12 @@ export function TimeStep({ flow }: { flow: Flow }) {
         </button>
       </Card>
 
-      <DayTabs dates={dates} value={day} onChange={setDay} className="mb-4" />
+      {dates.length > 1 && (
+        <p className="mb-4 flex items-center gap-2 text-base font-semibold text-foreground">
+          <CalendarDays className="size-5 shrink-0 text-action" aria-hidden />
+          {fmtDate(day, lang)}
+        </p>
+      )}
 
       {alreadyWithTeacher ? (
         <Notice tone="info">

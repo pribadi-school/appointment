@@ -18,7 +18,7 @@ import type { Flow } from '../BookPage';
 export function TeacherStep({ flow }: { flow: Flow }) {
   const { t, lang } = useI18n();
   const { teachers, settings, loading } = useLive();
-  const counts = useAvailableCounts();
+  const counts = useAvailableCounts(flow.day);
   const [query, setQuery] = useState('');
   const groups = useMemo(() => groupTeachers(teachers, flow.details.childClass, query, t), [teachers, flow.details.childClass, query, t]);
 
@@ -46,6 +46,7 @@ export function TeacherStep({ flow }: { flow: Flow }) {
       <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-border-strong bg-surface px-4 py-2.5 text-sm">
         <p className="min-w-0 text-muted-foreground">
           {t('t_for', { cls: flow.details.childClass })} · <span className="font-semibold text-foreground">{flow.details.childName}</span>
+          {multiDay && flow.day && <> · <span className="font-semibold text-foreground">{fmtDay(flow.day, lang)}</span></>}
         </p>
         <button
           type="button"

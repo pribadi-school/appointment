@@ -6,7 +6,7 @@
  * The current step lives in the URL (?step=time) so the phone's back button
  * goes back one step, like a native app.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ChevronLeft } from 'lucide-react';
 import { Header } from '../components/Header';
@@ -15,6 +15,7 @@ import { api } from '../lib/api';
 import { useI18n, type MessageKey } from '../lib/i18n';
 import { useLive } from '../lib/live';
 import { KEYS, load, save } from '../lib/storage';
+import { jakartaDate, levelDates } from '../lib/time';
 import { levelOfClass, type BusySlot, type Level, type ParentDetails } from '../lib/types';
 import { DetailsStep } from './book/DetailsStep';
 import { TeacherStep } from './book/TeacherStep';
@@ -49,13 +50,20 @@ export type Flow = {
   result: { id: string; code: string } | null;
   setResult: (r: { id: string; code: string } | null) => void;
   go: (s: Step, opts?: { replace?: boolean }) => void;
+  /** SMP–SMA's two days: the parent's day ("2026-12-18"). Once the child has an SMP–SMA booking, that booking's day. */
+  day: string | null;
+  setDay: (d: string) => void;
+  /** The child already has an SMP–SMA booking on this day, so every other one goes there too. */
+  lockedDay: string | null;
+  /** SMP–SMA runs on more than one day: the parent chooses one. */
+  multiDay: boolean;
   remembered: boolean;
   forget: () => void;
 };
 
 export function BookPage({ level }: { level: Level }) {
   const { t } = useI18n();
-  const { version, teachers, loading } = useLive();
+  const { version, teachers, settings, loading } = useLive();
   const [params, setParams] = useSearchParams();
   // Remembered details; a class from the other level is dropped (name and number are kept).
   const stored = useRef(load<ParentDetails | null>(KEYS.parent, null));
@@ -71,6 +79,12 @@ export function BookPage({ level }: { level: Level }) {
   const [slotStart, setSlotStart] = useState<number | null>(null);
   const [busy, setBusy] = useState<BusySlot[]>([]);
   const [result, setResult] = useState<{ id: string; code: string } | null>(null);
+  const [chosenDay, setDay] = useState<string | null>(() => load<string | null>(KEYS.parentDay, null));
+  const dates = settings ? levelDates(settings, level) : [];
+  const multiDay = level === 'smp_sma' && dates.length > 1;
+  const smpIds = useMemo(() => new Set(teachers.filter((x) => x.level === 'smp_sma').map((x) => x.id)), [teachers]);
+  const lockedDay = multiDay ? (busy.filter((b) => b.sameChild && smpIds.has(b.teacherId)).map((b) => jakartaDate(b.slotStart))[0] ?? null) : null;
+  const day = !settings ? null : !multiDay ? (dates[0] ?? null) : (lockedDay ?? (chosenDay && dates.includes(chosenDay) ? chosenDay : null));
   const heading = useRef<HTMLDivElement>(null);
 
   const raw = params.get('step') as Step | null;
@@ -86,13 +100,15 @@ export function BookPage({ level }: { level: Level }) {
   // Deep link / refresh into a later step without the data → go back.
   useEffect(() => {
     if (step === 'details' || loading) return;
-    if (!detailsComplete) go('details', { replace: true });
+    if (!detailsComplete || (multiDay && !day)) go('details', { replace: true });
     else if ((step === 'time' || step === 'confirm') && !teacherId) go(level === 'sd' ? 'details' : 'teacher', { replace: true });
     else if (step === 'confirm' && !slotStart) go('time', { replace: true });
     else if (step === 'done' && !result) go(level === 'sd' ? 'details' : 'teacher', { replace: true });
-  }, [step, detailsComplete, teacherId, slotStart, result, go, level, loading]);
+  }, [step, detailsComplete, teacherId, slotStart, result, go, level, loading, multiDay, day]);
 
   const setDetails = (d: ParentDetails) => {
+    // Another child or number: their bookings (and locked day) are fetched afresh.
+    if (d.childName !== details.childName || d.phone !== details.phone) setBusy([]);
     setDetailsState(d);
     save(KEYS.parent, d);
   };
@@ -126,9 +142,18 @@ export function BookPage({ level }: { level: Level }) {
     result,
     setResult,
     go,
+    day,
+    setDay: (d: string) => {
+      setDay(d);
+      save(KEYS.parentDay, d);
+    },
+    lockedDay,
+    multiDay,
     remembered,
     forget: () => {
       save(KEYS.parent, null);
+      save(KEYS.parentDay, null);
+      setDay(null);
       setDetailsState(EMPTY);
       setRemembered(false);
       setBusy([]);

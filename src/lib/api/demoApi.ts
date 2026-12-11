@@ -45,7 +45,7 @@ function freshDb(): Db {
     eventDate: demoEventDate(), dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
     sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null,
     sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0,
-    smpSecondDate: null,
+    smpSecondDate: null, slcStart: '08:00', slcMinutes: 15,
   };
   // SMP–SMA also runs the day before (like Fri 18 + Sat 19 Dec).
   settings.smpSecondDate = jakartaDate(jakartaTime(settings.eventDate, '12:00') - 86_400_000);
@@ -91,7 +91,7 @@ function demoBooking(teacher: Teacher, slotStart: number, child: string, n: numb
 function read(): Db {
   const db = load<Db | null>(KEYS.demoDb, null);
   // Older saved demo data has no pause settings yet: no pause.
-  if (db) return { ...db, settings: { ...db.settings, pauseMinutes: db.settings.pauseMinutes ?? 0, sdPauseMinutes: db.settings.sdPauseMinutes ?? 0, smpSecondDate: db.settings.smpSecondDate ?? null } };
+  if (db) return { ...db, settings: { ...db.settings, pauseMinutes: db.settings.pauseMinutes ?? 0, sdPauseMinutes: db.settings.sdPauseMinutes ?? 0, smpSecondDate: db.settings.smpSecondDate ?? null, slcStart: db.settings.slcStart === undefined ? '08:00' : db.settings.slcStart, slcMinutes: db.settings.slcMinutes === undefined ? 15 : db.settings.slcMinutes } };
   const fresh = freshDb();
   save(KEYS.demoDb, fresh);
   return fresh;
@@ -148,6 +148,12 @@ function insertBooking(db: Db, i: BookInput, by: 'parent' | 'admin'): Booking {
   if (by === 'parent' && phone && teacher.level === 'smp_sma') {
     const booked = db.bookings.filter((b) => b.kind === 'booking' && b.phone === phone && childKey(b.childName ?? '') === childKey(childName)).map((b) => b.teacherId);
     if (needsHomeroomFirst(db.teachers, i.childClass, teacher.id, booked)) throw new AppError('HOMEROOM_FIRST');
+    // One day per child: all SMP–SMA consultations on the day of the first (the Student Led Conference).
+    const smp = new Set(db.teachers.filter((t) => t.level === 'smp_sma').map((t) => t.id));
+    const days = db.bookings
+      .filter((b) => b.kind === 'booking' && b.phone === phone && smp.has(b.teacherId) && childKey(b.childName ?? '') === childKey(childName))
+      .map((b) => jakartaDate(b.slotStart));
+    if (days.some((d) => d !== jakartaDate(i.slotStart))) throw new AppError('ONE_DAY');
   }
   if (db.bookings.some((b) => b.teacherId === i.teacherId && b.slotStart === i.slotStart)) throw new AppError('SLOT_TAKEN');
   if (phone) {
@@ -494,7 +500,13 @@ export function createDemoApi(): Api {
       const [sdBreakStart, sdBreakEnd] = pair(s.sdBreakStart, s.sdBreakEnd);
       const second = s.smpSecondDate?.trim() || null;
       if (second && (!/^\d{4}-\d{2}-\d{2}$/.test(second) || second === s.eventDate)) throw new AppError('INVALID_INPUT');
-      s = { ...s, breakStart, breakEnd, sdBreakStart, sdBreakEnd, smpSecondDate: second };
+      // Student Led Conference times: both empty, or a start on 5 minutes + 5–60 min (same rule as the server).
+      const slcStart = s.slcStart?.trim() || null;
+      const slcMinutes = s.slcMinutes ?? null;
+      if ((slcStart === null) !== (slcMinutes === null)) throw new AppError('INVALID_INPUT');
+      if (slcStart !== null && (!/^\d{2}:\d{2}$/.test(slcStart) || Number(slcStart.slice(3)) % 5 !== 0 || bad('00:00', '23:59', slcMinutes!)))
+        throw new AppError('INVALID_INPUT');
+      s = { ...s, breakStart, breakEnd, sdBreakStart, sdBreakEnd, smpSecondDate: second, slcStart, slcMinutes };
       // Bookings move with their day: old event date → new, old second day → new second day.
       const old = db.settings;
       const moves = new Map([[old.eventDate, s.eventDate]]);

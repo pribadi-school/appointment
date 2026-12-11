@@ -83,6 +83,7 @@ type SettingsRow = Row & {
   sd_day_start: string; sd_day_end: string; sd_slot_minutes: number;
   break_start: string | null; break_end: string | null; sd_break_start: string | null; sd_break_end: string | null;
   pause_minutes: number; sd_pause_minutes: number; smp_second_date: string | null;
+  slc_start: string | null; slc_minutes: number | null;
 };
 type TeacherRow = Row & {
   id: string; level: string; available: number; slot_count: number | null; day_start: string | null; slot_minutes: number | null;
@@ -110,6 +111,8 @@ export const toSettings = (r: SettingsRow): Settings => ({
   pauseMinutes: Number(r.pause_minutes ?? 0),
   sdPauseMinutes: Number(r.sd_pause_minutes ?? 0),
   smpSecondDate: r.smp_second_date || null,
+  slcStart: hhmm(r.slc_start),
+  slcMinutes: r.slc_minutes == null ? null : Number(r.slc_minutes),
 });
 
 export const toTeacher = (r: Row): Teacher => ({
@@ -150,10 +153,14 @@ const toBooking = (b: BookingRow): Booking => ({
 // The slot grid
 // ---------------------------------------------------------------------------
 
-type Grid = { level: string; slot_count: number | null; day_start: string | null; slot_minutes: number | null };
+type Grid = { level: string; slot_count: number | null; day_start: string | null; slot_minutes: number | null; homeroom_class: string | null };
+
+/** SMP–SMA homeroom teachers (Student Led Conference): their own start and length, when set. */
+const slcOf = (s: SettingsRow, t: Grid) =>
+  t.level === 'smp_sma' && t.homeroom_class && s.slc_start && s.slc_minutes ? { start: s.slc_start, minutes: Number(s.slc_minutes) } : null;
 
 /** A teacher's slot length: their own, else their level's. */
-const teacherMinutes = (s: SettingsRow, t: Grid) => t.slot_minutes ?? (t.level === 'sd' ? s.sd_slot_minutes : s.slot_minutes);
+const teacherMinutes = (s: SettingsRow, t: Grid) => t.slot_minutes ?? slcOf(s, t)?.minutes ?? (t.level === 'sd' ? s.sd_slot_minutes : s.slot_minutes);
 
 /**
  * Is this the start of one of this teacher's slots on the event day? The
@@ -169,7 +176,7 @@ export function teacherSlotOk(s: SettingsRow, t: Grid, slotMs: number): boolean 
   if (!days.includes(local.slice(0, 10)) || local.slice(17, 23) !== '00.000') return false;
   const tMin = Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
   const sd = t.level === 'sd';
-  const dStart = minutes(t.day_start ?? (sd ? s.sd_day_start : s.day_start));
+  const dStart = minutes(t.day_start ?? slcOf(s, t)?.start ?? (sd ? s.sd_day_start : s.day_start));
   const dEnd = minutes(sd ? s.sd_day_end : s.day_end);
   const len = teacherMinutes(s, t);
   const brk = breakMinutes(
@@ -267,7 +274,7 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
   async function checkParentClash(c: Conn, s: SettingsRow, phone: string, slotMs: number, len: number, level: string, teacherId: string, exclude: string | null, walkGap: boolean) {
     const mine = await rows<BookingRow & Grid>(
       c,
-      `SELECT b.id, b.teacher_id, b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes
+      `SELECT b.id, b.teacher_id, b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes, t.homeroom_class
          FROM bookings b JOIN teachers t ON t.id = b.teacher_id
         WHERE b.phone = ? AND b.kind = 'booking'`,
       [phone],
@@ -347,6 +354,15 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
           );
           if (!slc) fail('HOMEROOM_FIRST');
         }
+        // One day per child: all SMP–SMA consultations on the day of the first (the Student Led Conference).
+        const day = (ms: number) => new Date(ms + TZ_OFFSET_MS).toISOString().slice(0, 10);
+        const same = await rows<{ slot_start: string }>(
+          c,
+          `SELECT b.slot_start FROM bookings b JOIN teachers t ON t.id = b.teacher_id
+            WHERE b.phone = ? AND b.kind = 'booking' AND b.child_key = ? AND t.level = 'smp_sma'`,
+          [phone, childKey(childName)],
+        );
+        if (same.some((b) => day(fromSqlTime(b.slot_start)) !== day(slotMs))) fail('ONE_DAY');
       }
       const id = randomUUID();
       try {
@@ -682,7 +698,7 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
         await c.query('UPDATE teachers SET ? WHERE id = ?', [sortOrder === null ? values : { ...values, sort_order: sortOrder }, id]);
         // Changing the level or grid must not strand existing bookings off the
         // new grid, or with a child of the other level.
-        const grid = { level, slot_count: slotCount, day_start: dayStart, slot_minutes: slotMinutes };
+        const grid = { level, slot_count: slotCount, day_start: dayStart, slot_minutes: slotMinutes, homeroom_class: homeroom };
         const mine = await rows<BookingRow>(c, 'SELECT slot_start, kind, child_class FROM bookings WHERE teacher_id = ?', [id]);
         if (mine.some((b) => !teacherSlotOk(s, grid, fromSqlTime(b.slot_start)) || (b.kind === 'booking' && !classFitsLevel(b.child_class, level))))
           fail('SCHEDULE_CONFLICT'); // rolls back the update
@@ -739,6 +755,11 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       // SMP–SMA's second day: empty, or a real date other than the event date.
       const second = trimOrNull(x.smpSecondDate);
       if (second && (!DATE_RE.test(second) || Number.isNaN(Date.parse(second + 'T00:00:00Z')) || second === str(x.eventDate))) fail('INVALID_INPUT');
+      // Student Led Conference times: both empty (homeroom teachers like the others), or a start on 5 minutes + 5–60 min.
+      const slcStart = trimOrNull(x.slcStart);
+      const slcMin = x.slcMinutes === null || x.slcMinutes === undefined ? null : x.slcMinutes;
+      if ((slcStart === null) !== (slcMin === null)) fail('INVALID_INPUT');
+      if (slcStart !== null && (!TIME_RE.test(slcStart) || minutes(slcStart) % 5 !== 0 || !len(slcMin))) fail('INVALID_INPUT');
       await tx(pool, async (c) => {
         const old = await settingsRow(c, 'FOR UPDATE');
         // Bookings move with their day: old event date → new, old second day → new second day.
@@ -758,13 +779,13 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
         await c.query(
           `UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?,
              sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?,
-             sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, updated_at = ? WHERE id = 1`,
-          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], x.pauseMinutes, x.sdPauseMinutes, second, sqlTime(clock())],
+             sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, slc_start = ?, slc_minutes = ?, updated_at = ? WHERE id = 1`,
+          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], x.pauseMinutes, x.sdPauseMinutes, second, slcStart, slcMin, sqlTime(clock())],
         );
         const s = await settingsRow(c);
         const all = await rows<BookingRow & Grid>(
           c,
-          'SELECT b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes FROM bookings b JOIN teachers t ON t.id = b.teacher_id',
+          'SELECT b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes, t.homeroom_class FROM bookings b JOIN teachers t ON t.id = b.teacher_id',
         );
         if (all.some((b) => !teacherSlotOk(s, b, fromSqlTime(b.slot_start)))) fail('SCHEDULE_CONFLICT'); // rolls back everything
       });

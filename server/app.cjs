@@ -19668,7 +19668,12 @@ var MIGRATIONS = [
 	[addColumn("settings", "sd_break_start", "TIME NULL"), addColumn("settings", "sd_break_end", "TIME NULL")],
 	[addColumn("settings", "pause_minutes", "SMALLINT NOT NULL DEFAULT 0"), addColumn("settings", "sd_pause_minutes", "SMALLINT NOT NULL DEFAULT 0")],
 	[addColumn("settings", "smp_second_date", "DATE NULL")],
-	[addColumn("settings", "slc_start", "TIME NULL DEFAULT '08:00:00'"), addColumn("settings", "slc_minutes", "SMALLINT NULL DEFAULT 15")]
+	[addColumn("settings", "slc_start", "TIME NULL DEFAULT '08:00:00'"), addColumn("settings", "slc_minutes", "SMALLINT NULL DEFAULT 15")],
+	[async (pool) => {
+		if (await one(pool, "SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'settings' AND COLUMN_NAME = 'sd_booking_open'")) return;
+		await pool.query("ALTER TABLE settings ADD COLUMN sd_booking_open TINYINT(1) NOT NULL DEFAULT 1");
+		await pool.query("UPDATE settings SET sd_booking_open = booking_open");
+	}]
 ];
 /** Creates/updates the tables. Returns how many migrations were applied. */
 async function applySchema(pool) {
@@ -19919,6 +19924,7 @@ var toSettings = (r) => ({
 	dayEnd: hhmm(r.day_end),
 	slotMinutes: r.slot_minutes,
 	bookingOpen: Boolean(r.booking_open),
+	sdBookingOpen: Boolean(r.sd_booking_open),
 	sdDayStart: hhmm(r.sd_day_start),
 	sdDayEnd: hhmm(r.sd_day_end),
 	sdSlotMinutes: r.sd_slot_minutes,
@@ -20116,9 +20122,9 @@ function createBackend(pool, database, clock = Date.now) {
 		const teacherId = str(a.teacherId);
 		const run = async (c) => {
 			const s = await settingsRow(c, "LOCK IN SHARE MODE");
-			if (checkOpen && !s.booking_open) fail("BOOKING_CLOSED");
 			const t = await one(c, "SELECT * FROM teachers WHERE id = ? LOCK IN SHARE MODE", [teacherId]);
 			if (!t || !t.available) fail("TEACHER_UNAVAILABLE");
+			if (checkOpen && !(t.level === "sd" ? s.sd_booking_open : s.booking_open)) fail("BOOKING_CLOSED");
 			if (!classFitsLevel(childClass, t.level)) fail("INVALID_INPUT");
 			if (!teacherSlotOk(s, t, slotMs)) fail("INVALID_SLOT");
 			if (phone) await checkParentClash(c, s, phone, slotMs, teacherMinutes(s, t), t.level, teacherId, null, createdBy === "parent");
@@ -20209,7 +20215,8 @@ function createBackend(pool, database, clock = Date.now) {
 		},
 		/** Book a slot. Of two simultaneous calls for the same teacher and time, exactly one succeeds. */
 		async book(a) {
-			if (!(await settingsRow(pool)).booking_open) fail("BOOKING_CLOSED");
+			const s = await settingsRow(pool);
+			if (!s.booking_open && !s.sd_booking_open) fail("BOOKING_CLOSED");
 			if (parseSlot(a.slotStart) <= clock()) fail("SLOT_PASSED");
 			return insertBooking(a, "parent", true);
 		},
@@ -20523,7 +20530,7 @@ function createBackend(pool, database, clock = Date.now) {
 					]);
 				}
 				if (moving.length) await c.query("UPDATE bookings SET slot_start = slot_start - INTERVAL ? DAY WHERE slot_start >= ?", [PARK, sqlTime(Date.parse("2090-01-01T00:00:00Z"))]);
-				await c.query(`UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?,
+				await c.query(`UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?, sd_booking_open = ?,
              sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?,
              sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, slc_start = ?, slc_minutes = ?, updated_at = ? WHERE id = 1`, [
 					x.eventDate,
@@ -20531,6 +20538,7 @@ function createBackend(pool, database, clock = Date.now) {
 					times[1],
 					x.slotMinutes,
 					x.bookingOpen ? 1 : 0,
+					x.sdBookingOpen ?? x.bookingOpen ? 1 : 0,
 					times[2],
 					times[3],
 					x.sdSlotMinutes,

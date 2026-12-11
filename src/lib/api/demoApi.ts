@@ -13,7 +13,7 @@ import { parseSeed } from '../../data/seedTeachers';
 import { childKey, firstNameKey, normalizePhone } from '../phone';
 import { homeroomIds, homeroomOfOtherClass, needsHomeroomFirst, parentClash } from '../rules';
 import { demoEventDate, jakartaDate, jakartaTime, slotStarts, teacherMinutes, teacherSchedule } from '../time';
-import { AppError, classesFor, levelOfClass, type Booking, type Settings, type Teacher } from '../types';
+import { AppError, bookingOpenFor, classesFor, levelOfClass, type Booking, type Settings, type Teacher } from '../types';
 import { KEYS, load, save } from '../storage';
 import type { Api, BookInput, LiveTopic } from './api';
 
@@ -42,7 +42,7 @@ const DEMO_NAMES = ['Aisyah', 'Bima', 'Citra', 'Dimas', 'Elena', 'Farhan', 'Gita
 function freshDb(): Db {
   const teachers: Teacher[] = parseSeed().map((t) => ({ ...t, dayStart: null, slotMinutes: null, id: uid() }));
   const settings: Settings = {
-    eventDate: demoEventDate(), dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
+    eventDate: demoEventDate(), dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true, sdBookingOpen: true,
     sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null,
     sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0,
     smpSecondDate: null, slcStart: '08:00', slcMinutes: 15,
@@ -91,7 +91,7 @@ function demoBooking(teacher: Teacher, slotStart: number, child: string, n: numb
 function read(): Db {
   const db = load<Db | null>(KEYS.demoDb, null);
   // Older saved demo data has no pause settings yet: no pause.
-  if (db) return { ...db, settings: { ...db.settings, pauseMinutes: db.settings.pauseMinutes ?? 0, sdPauseMinutes: db.settings.sdPauseMinutes ?? 0, smpSecondDate: db.settings.smpSecondDate ?? null, slcStart: db.settings.slcStart === undefined ? '08:00' : db.settings.slcStart, slcMinutes: db.settings.slcMinutes === undefined ? 15 : db.settings.slcMinutes } };
+  if (db) return { ...db, settings: { ...db.settings, pauseMinutes: db.settings.pauseMinutes ?? 0, sdPauseMinutes: db.settings.sdPauseMinutes ?? 0, sdBookingOpen: db.settings.sdBookingOpen ?? db.settings.bookingOpen, smpSecondDate: db.settings.smpSecondDate ?? null, slcStart: db.settings.slcStart === undefined ? '08:00' : db.settings.slcStart, slcMinutes: db.settings.slcMinutes === undefined ? 15 : db.settings.slcMinutes } };
   const fresh = freshDb();
   save(KEYS.demoDb, fresh);
   return fresh;
@@ -256,7 +256,8 @@ export function createDemoApi(): Api {
     async book(i) {
       await wait();
       const db = read();
-      if (!db.settings.bookingOpen) throw new AppError('BOOKING_CLOSED');
+      const level = db.teachers.find((t) => t.id === i.teacherId)?.level;
+      if (level && !bookingOpenFor(db.settings, level)) throw new AppError('BOOKING_CLOSED'); // each level has its own switch
       if (i.slotStart <= Date.now()) throw new AppError('SLOT_PASSED');
       const b = insertBooking(db, i, 'parent');
       write(db, 'slots');

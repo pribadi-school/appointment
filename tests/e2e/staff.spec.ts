@@ -51,18 +51,23 @@ test('admin: book a walk-in, block a break, export, edit a teacher, change setti
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Room 204')).toBeVisible();
 
-  // Close booking from settings; the parent page then says so.
+  // Close SMP–SMA booking from settings (SD stays open); the parent pages then say so.
   await page.getByRole('tab', { name: 'Event settings' }).click();
   await expect(page.getByText(/24 slots: 08\.30 – 08\.40 … 12\.20 – 12\.30/)).toBeVisible();
-  await page.getByRole('switch', { name: 'Parents can book online' }).click();
+  await page.getByRole('switch', { name: 'Parents can book online · Junior – Senior High School' }).click();
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   // Saved = finished saving and the form has no unsaved changes any more.
   await expect(page.getByRole('button', { name: 'Save', exact: true })).not.toHaveAttribute('aria-busy');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: /Junior – Senior High School.*Booking closed/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Primary School/ })).not.toContainText('Booking closed');
   await page.goto('/smp-sma');
   await expect(page.getByText('Booking is closed')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  await page.goto('/sd');
+  await expect(page.getByText('Booking is closed')).toHaveCount(0);
 
   // QR code page renders an SVG code.
   await page.goto('/admin');

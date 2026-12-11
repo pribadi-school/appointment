@@ -79,7 +79,7 @@ function phoneOrFail(p: unknown): string {
 // ---------------------------------------------------------------------------
 
 type SettingsRow = Row & {
-  event_date: string; day_start: string; day_end: string; slot_minutes: number; booking_open: number;
+  event_date: string; day_start: string; day_end: string; slot_minutes: number; booking_open: number; sd_booking_open: number;
   sd_day_start: string; sd_day_end: string; sd_slot_minutes: number;
   break_start: string | null; break_end: string | null; sd_break_start: string | null; sd_break_end: string | null;
   pause_minutes: number; sd_pause_minutes: number; smp_second_date: string | null;
@@ -101,6 +101,7 @@ export const toSettings = (r: SettingsRow): Settings => ({
   dayEnd: hhmm(r.day_end)!,
   slotMinutes: r.slot_minutes,
   bookingOpen: Boolean(r.booking_open),
+  sdBookingOpen: Boolean(r.sd_booking_open),
   sdDayStart: hhmm(r.sd_day_start)!,
   sdDayEnd: hhmm(r.sd_day_end)!,
   sdSlotMinutes: r.sd_slot_minutes,
@@ -337,9 +338,10 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
     const run = async (c: Conn) => {
       // Shared locks: settings and the teacher can't change under this booking.
       const s = await settingsRow(c, 'LOCK IN SHARE MODE');
-      if (checkOpen && !s.booking_open) fail('BOOKING_CLOSED');
       const t = await one<TeacherRow>(c, 'SELECT * FROM teachers WHERE id = ? LOCK IN SHARE MODE', [teacherId]);
       if (!t || !t.available) fail('TEACHER_UNAVAILABLE');
+      // Each level has its own booking switch.
+      if (checkOpen && !(t!.level === 'sd' ? s.sd_booking_open : s.booking_open)) fail('BOOKING_CLOSED');
       // An SD child books SD classes only, an SMP–SMA child SMP–SMA teachers only.
       if (!classFitsLevel(childClass, t!.level)) fail('INVALID_INPUT');
       if (!teacherSlotOk(s, t!, slotMs)) fail('INVALID_SLOT');
@@ -442,7 +444,7 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
     /** Book a slot. Of two simultaneous calls for the same teacher and time, exactly one succeeds. */
     async book(a: BookArgs) {
       const s = await settingsRow(pool);
-      if (!s.booking_open) fail('BOOKING_CLOSED');
+      if (!s.booking_open && !s.sd_booking_open) fail('BOOKING_CLOSED'); // per level: checked in insertBooking
       if (parseSlot(a.slotStart) <= clock()) fail('SLOT_PASSED');
       return insertBooking(a, 'parent', true);
     },
@@ -779,10 +781,10 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
         }
         if (moving.length) await c.query('UPDATE bookings SET slot_start = slot_start - INTERVAL ? DAY WHERE slot_start >= ?', [PARK, sqlTime(Date.parse('2090-01-01T00:00:00Z'))]);
         await c.query(
-          `UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?,
+          `UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?, sd_booking_open = ?,
              sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?,
              sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, slc_start = ?, slc_minutes = ?, updated_at = ? WHERE id = 1`,
-          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], x.pauseMinutes, x.sdPauseMinutes, second, slcStart, slcMin, sqlTime(clock())],
+          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, (x.sdBookingOpen ?? x.bookingOpen) ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], x.pauseMinutes, x.sdPauseMinutes, second, slcStart, slcMin, sqlTime(clock())],
         );
         const s = await settingsRow(c);
         const all = await rows<BookingRow & Grid>(

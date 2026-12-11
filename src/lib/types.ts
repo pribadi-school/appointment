@@ -10,7 +10,8 @@ export type Settings = {
   dayStart: string; // "08:30"  — SMP–SMA
   dayEnd: string; // "12:30"
   slotMinutes: number; // 10
-  bookingOpen: boolean;
+  bookingOpen: boolean; // SMP–SMA parents can book online
+  sdBookingOpen: boolean; // SD parents can book online
   sdDayStart: string; // "08:00" — SD has its own day
   sdDayEnd: string; // "12:00"
   sdSlotMinutes: number; // 15
@@ -134,3 +135,7 @@ export class AppError extends Error {
 }
 
 export const errorCode = (e: unknown): ErrorCode => (e instanceof AppError ? e.code : 'UNKNOWN');
+
+/** Can parents of this level book online right now? Each level has its own switch. */
+export const bookingOpenFor = (s: Pick<Settings, 'bookingOpen' | 'sdBookingOpen'>, level: Level) =>
+  level === 'sd' ? s.sdBookingOpen : s.bookingOpen;

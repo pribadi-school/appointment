@@ -9,7 +9,7 @@ import { useLive, useNow } from '../../lib/live';
 import { classLabel } from '../../lib/teachers';
 import { breakOf, fmtTime, scheduleFor, gridCurrentIndex, jakartaDate, levelDates, levelGrid, onDay, slotStarts, teacherSchedule } from '../../lib/time';
 import { BreakBodyCell, BreakHeadCell, breakColumn, inBreak } from '../../components/BreakMarker';
-import type { Booking, Level, Settings, Teacher } from '../../lib/types';
+import { bookingOpenFor, type Booking, type Level, type Settings, type Teacher } from '../../lib/types';
 import { useAdmin } from './AdminPage';
 import { SlotSheet } from './SlotSheet';
 
@@ -59,18 +59,28 @@ export function Dashboard() {
             <p className="text-xs font-semibold text-muted-foreground">{s.label}</p>
           </Card>
         ))}
-        <Card className="col-span-2 flex items-center justify-between gap-3 p-4 lg:col-span-1">
-          <div>
-            <p className={cx('text-sm font-bold', settings.bookingOpen ? 'text-foreground' : 'text-destructive')}>
-              {settings.bookingOpen ? t('a_bookingOpen') : t('a_bookingClosed')}
-            </p>
-            <p className="text-xs text-muted-foreground">{t('a_s_open')}</p>
-          </div>
-          <Switch
-            checked={settings.bookingOpen}
-            label={settings.bookingOpen ? t('a_closeBooking') : t('a_openBooking')}
-            onChange={(v) => run(() => api.adminSaveSettings(token, { ...settings, bookingOpen: v }), v ? t('a_bookingOpen') : t('a_bookingClosed'))}
-          />
+        <Card className="col-span-2 divide-y divide-border p-0 lg:col-span-1">
+          {/* One booking switch per level */}
+          {LEVELS.map((level) => {
+            const open = bookingOpenFor(settings, level);
+            const name = t(level === 'sd' ? 'lvl_sd' : 'lvl_smp');
+            const key = level === 'sd' ? 'sdBookingOpen' : 'bookingOpen';
+            return (
+              <div key={level} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-muted-foreground">{name}</p>
+                  <p className={cx('text-sm font-bold', open ? 'text-foreground' : 'text-destructive')}>
+                    {open ? t('a_bookingOpen') : t('a_bookingClosed')}
+                  </p>
+                </div>
+                <Switch
+                  checked={open}
+                  label={`${name}: ${open ? t('a_closeBooking') : t('a_openBooking')}`}
+                  onChange={(v) => run(() => api.adminSaveSettings(token, { ...settings, [key]: v }), `${name}: ${v ? t('a_bookingOpen') : t('a_bookingClosed')}`)}
+                />
+              </div>
+            );
+          })}
         </Card>
       </div>
 

@@ -3,13 +3,13 @@
  * the child's level. Primary School → /sd, Junior–Senior High → /smp-sma.
  */
 import { Link } from 'react-router';
-import { Backpack, CalendarCheck, CalendarDays, ChevronRight, School } from 'lucide-react';
+import { Backpack, CalendarCheck, CalendarDays, ChevronRight, Lock, School } from 'lucide-react';
 import { Header } from '../components/Header';
 import { Notice, Skeleton, buttonClass } from '../components/ui';
 import { useI18n, type MessageKey } from '../lib/i18n';
 import { useLive } from '../lib/live';
 import { fmtDates, levelDates } from '../lib/time';
-import type { Level } from '../lib/types';
+import { bookingOpenFor, type Level } from '../lib/types';
 
 const LEVELS: { level: Level; to: string; title: MessageKey; icon: typeof School }[] = [
   { level: 'sd', to: '/sd', title: 'lvl_sd', icon: Backpack },
@@ -40,13 +40,23 @@ export function HomePage() {
         <h2 className="mt-8 mb-3 text-lg font-bold text-foreground">{t('home_choose')}</h2>
         <ul className="divide-y divide-border-strong overflow-hidden rounded-lg border border-border-strong bg-surface sm:grid sm:grid-cols-2 sm:divide-x sm:divide-y-0">
           {LEVELS.map(({ level, to, title, icon: Icon }) => {
+            // Each level opens for booking on its own; a closed one says so (icon + label).
+            const closed = settings && !bookingOpenFor(settings, level);
             return (
               <li key={level}>
                 <Link to={to} className="flex h-full items-center gap-4 px-4 py-4 transition-colors duration-150 hover:bg-surface-page active:bg-surface-muted">
                   <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-md bg-surface-muted text-muted-foreground" aria-hidden>
                     <Icon className="size-6" />
                   </span>
-                  <span className="min-w-0 flex-1 text-lg leading-snug font-semibold text-foreground">{t(title)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-lg leading-snug font-semibold text-foreground">{t(title)}</span>
+                    {closed && (
+                      <span className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold text-destructive">
+                        <Lock className="size-4 shrink-0" aria-hidden />
+                        {t('a_bookingClosed')}
+                      </span>
+                    )}
+                  </span>
                   <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
                 </Link>
               </li>
@@ -54,7 +64,7 @@ export function HomePage() {
           })}
         </ul>
 
-        {settings && !settings.bookingOpen && (
+        {settings && !settings.bookingOpen && !settings.sdBookingOpen && (
           <div className="mt-4">
             <Notice tone="error">
               <p className="font-semibold">{t('bookingClosedTitle')}</p>

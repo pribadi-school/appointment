@@ -56,7 +56,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await q('DELETE FROM bookings');
   eventDate = jakartaDay(30);
-  await q('UPDATE settings SET booking_open = 1, event_date = ?, break_start = NULL, break_end = NULL, sd_break_start = NULL, sd_break_end = NULL, pause_minutes = 0, sd_pause_minutes = 0, smp_second_date = NULL, slc_start = NULL, slc_minutes = NULL', [eventDate]);
+  await q('UPDATE settings SET booking_open = 1, sd_booking_open = 1, event_date = ?, break_start = NULL, break_end = NULL, sd_break_start = NULL, sd_break_end = NULL, pause_minutes = 0, sd_pause_minutes = 0, smp_second_date = NULL, slc_start = NULL, slc_minutes = NULL', [eventDate]);
 });
 
 describe('double booking is impossible', () => {
@@ -129,6 +129,23 @@ describe('parent rules', () => {
     await q('UPDATE settings SET booking_open = 1, event_date = ?', [jakartaDay(-1)]);
     eventDate = jakartaDay(-1);
     expect(await outcome(book(teacherA, at('09:00'), '081234567890'))).toBe('SLOT_PASSED');
+  });
+
+  it('each level has its own booking switch', async () => {
+    const token = await adminToken();
+    const s = await db.api.getSettings();
+    expect(s).toMatchObject({ bookingOpen: true, sdBookingOpen: true });
+    // SD open, SMP–SMA closed.
+    await db.api.adminSaveSettings(token, { ...s, bookingOpen: false, sdBookingOpen: true });
+    expect(await db.api.getSettings()).toMatchObject({ bookingOpen: false, sdBookingOpen: true });
+    expect(await outcome(book(await sdTeacher(2), at('09:00'), '081277700091', 'Dua', '2'))).toBe('OK');
+    expect(await outcome(book(teacherA, at('09:00'), '081277700092'))).toBe('BOOKING_CLOSED');
+    // The admin can still place a walk-in at a closed level.
+    expect(await outcome(db.api.adminBook(token, { teacherId: teacherA, slotStart: at('09:00'), parentName: 'Ibu', childName: 'Dodi', childClass: '9C', phone: '081277700092', lang: 'en' }))).toBe('OK');
+    // The other way round.
+    await db.api.adminSaveSettings(token, { ...s, bookingOpen: true, sdBookingOpen: false });
+    expect(await outcome(book(await sdTeacher(2), at('10:00'), '081277700093', 'Tiga', '2'))).toBe('BOOKING_CLOSED');
+    expect(await outcome(book(teacherB, at('10:00'), '081277700094'))).toBe('OK');
   });
 
   it('hidden (unavailable) teachers cannot be booked', async () => {
@@ -263,7 +280,7 @@ describe('primary school (SD)', () => {
     const g4 = await sdTeacher(4);
     await book(g4, at('08:15'), '081211112222', 'Rafi', '4');
     const base: Settings = {
-      eventDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
+      eventDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true, sdBookingOpen: true,
       sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0, smpSecondDate: null, slcStart: null, slcMinutes: null,
     };
     const save = (sdDayStart: string, sdSlotMinutes: number) => outcome(db.api.adminSaveSettings(token, { ...base, sdDayStart, sdSlotMinutes }));
@@ -720,7 +737,7 @@ describe('teacher and admin sessions', () => {
     await book(teacherA, at('12:20'), '081234567890');
     const newDate = new Date(Date.parse(eventDate) + 7 * 86_400_000).toISOString().slice(0, 10);
     const s: Settings = {
-      eventDate: newDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
+      eventDate: newDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true, sdBookingOpen: true,
       sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0, smpSecondDate: null, slcStart: null, slcMinutes: null,
     };
     await db.api.adminSaveSettings(token, s);

@@ -38,6 +38,9 @@ level:
     every SMP–SMA homeroom teacher has its own start and slot length,
     08.00 and 15 minutes by default, until the level's end time. Other
     teachers keep the SMP–SMA times (10 minutes).
+  - **Booking opens per level:** Event settings and the Dashboard have one
+    "Parents can book online" switch for SD and one for SMP–SMA, so one
+    level can open before the other. The home page marks a closed level.
   - **Homeroom teachers only hold their own class's SLC.** Parents of
     other classes don't see them in the list and can't book them
     (`HOMEROOM_OTHER_CLASS`); subject teachers take every other

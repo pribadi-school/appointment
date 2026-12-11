@@ -40,9 +40,18 @@ export function SettingsTab() {
             <Field label={t('a_s_date')} type="date" value={f.eventDate} onChange={(e) => setF({ ...f, eventDate: e.target.value })} hint={t('a_s_dateNote')} />
             {valid && <p className="text-sm font-semibold text-foreground">{fmtDate(f.eventDate, lang)}</p>}
           </div>
-          <div className="flex items-center justify-between gap-3 rounded-md bg-surface-page px-4 py-3 lg:mt-7">
-            <span className="text-sm font-semibold text-foreground">{t('a_s_open')}</span>
-            <Switch checked={f.bookingOpen} onChange={(v) => setF({ ...f, bookingOpen: v })} label={t('a_s_open')} />
+          <div className="divide-y divide-border rounded-md bg-surface-page lg:mt-7">
+            {/* One booking switch per level */}
+            {(['smp_sma', 'sd'] as const).map((level) => {
+              const key = level === 'sd' ? 'sdBookingOpen' : 'bookingOpen';
+              const label = `${t('a_s_open')} · ${t(level === 'sd' ? 'lvl_sd' : 'lvl_smp')}`;
+              return (
+                <div key={level} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <span className="text-sm font-semibold text-foreground">{label}</span>
+                  <Switch checked={f[key]} onChange={(v) => setF({ ...f, [key]: v })} label={label} />
+                </div>
+              );
+            })}
           </div>
         </div>
         <div className="grid gap-5 lg:grid-cols-2">

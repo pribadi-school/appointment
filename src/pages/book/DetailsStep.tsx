@@ -10,7 +10,7 @@ import { useLive } from '../../lib/live';
 import { normalizePhone } from '../../lib/phone';
 import { classLabel } from '../../lib/teachers';
 import { fmtDate, fmtDates, levelDates, scheduleFor, teacherSchedule } from '../../lib/time';
-import { classesFor, type ParentDetails } from '../../lib/types';
+import { bookingOpenFor, classesFor, type ParentDetails } from '../../lib/types';
 import type { Flow } from '../BookPage';
 
 type Errors = Partial<Record<keyof ParentDetails, string>>;
@@ -79,7 +79,7 @@ export function DetailsStep({ flow }: { flow: Flow }) {
     flow.go(flow.level === 'sd' ? 'time' : 'teacher');
   };
 
-  const closed = settings && !settings.bookingOpen;
+  const closed = settings && !bookingOpenFor(settings, flow.level);
 
   return (
     <>

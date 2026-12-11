@@ -158,6 +158,19 @@ export const MIGRATIONS: Step[][] = [
 
   // 6 — SMP–SMA homeroom teachers' own timetable (Student Led Conference); NULL = like the others
   [addColumn('settings', 'slc_start', "TIME NULL DEFAULT '08:00:00'"), addColumn('settings', 'slc_minutes', 'SMALLINT NULL DEFAULT 15')],
+
+  // 7 — SD gets its own booking switch (booking_open stays SMP–SMA's); starts as the old switch was
+  [
+    async (pool) => {
+      const found = await one(
+        pool,
+        "SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'settings' AND COLUMN_NAME = 'sd_booking_open'",
+      );
+      if (found) return;
+      await pool.query('ALTER TABLE settings ADD COLUMN sd_booking_open TINYINT(1) NOT NULL DEFAULT 1');
+      await pool.query('UPDATE settings SET sd_booking_open = booking_open');
+    },
+  ],
 ];
 
 /** Creates/updates the tables. Returns how many migrations were applied. */

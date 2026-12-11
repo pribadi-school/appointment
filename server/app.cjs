@@ -19574,6 +19574,10 @@ function parseSeed() {
 * All DATETIME values are UTC. TIME values are Asia/Jakarta wall-clock times.
 */
 var TABLE = "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+/** ADD COLUMN only if it isn't there yet (MySQL 8 has no ADD COLUMN IF NOT EXISTS). */
+var addColumn = (table, column, definition) => async (pool) => {
+	if (!await one(pool, "SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?", [table, column])) await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+};
 var MIGRATIONS = [[
 	`CREATE TABLE IF NOT EXISTS settings (
       id               TINYINT     NOT NULL PRIMARY KEY,
@@ -19658,7 +19662,7 @@ var MIGRATIONS = [[
       version  BIGINT      NOT NULL DEFAULT 0
     ) ${TABLE}`,
 	`INSERT IGNORE INTO live_versions (topic, version) VALUES ('slots', 0), ('teachers', 0), ('settings', 0)`
-]];
+], [addColumn("settings", "break_start", "TIME NULL"), addColumn("settings", "break_end", "TIME NULL")]];
 /** Creates/updates the tables. Returns how many migrations were applied. */
 async function applySchema(pool) {
 	await pool.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -19670,7 +19674,7 @@ async function applySchema(pool) {
 	for (const [i, statements] of MIGRATIONS.entries()) {
 		const version = i + 1;
 		if (done.has(version)) continue;
-		for (const sql of statements) await pool.query(sql);
+		for (const step of statements) await (typeof step === "string" ? pool.query(step) : step(pool));
 		await pool.query("INSERT IGNORE INTO schema_migrations (version, applied_at) VALUES (?, UTC_TIMESTAMP(3))", [version]);
 		applied++;
 	}
@@ -19759,6 +19763,46 @@ function normalizePhone(input) {
 var childKey = (name) => name.trim().replace(/\s+/g, " ").toLowerCase();
 var firstNameKey = (name) => childKey(name).split(" ")[0] ?? "";
 //#endregion
+//#region src/lib/time.ts
+var TZ = "Asia/Jakarta";
+/**
+* Slot starts in minutes after midnight. Slots run from `start`, `len` long,
+* until `end` (or for `count` slots when count is set). A slot that would
+* touch the break [brk[0], brk[1]) is skipped and the run continues at the
+* break's end. Shared with the server (teacherSlotOk), so both agree.
+*/
+function slotMinuteList(start, len, end, count, brk) {
+	const out = [];
+	if (!(len > 0)) return out;
+	let t = start;
+	while (count != null ? out.length < count : t + len <= (end ?? -1)) {
+		if (brk && t < brk[1] && t + len > brk[0]) {
+			t = brk[1];
+			continue;
+		}
+		out.push(t);
+		t += len;
+	}
+	return out;
+}
+/** The break as [start, end) minutes after midnight, or null when there is none (or it's invalid). */
+function breakMinutes(s) {
+	if (!s.breakStart || !s.breakEnd) return null;
+	const a = toMin(s.breakStart);
+	const b = toMin(s.breakEnd);
+	return a < b ? [a, b] : null;
+}
+var toMin = (hhmm) => {
+	const [h, m] = hhmm.split(":").map(Number);
+	return h * 60 + m;
+};
+new Intl.DateTimeFormat("en-GB", {
+	timeZone: TZ,
+	hour: "2-digit",
+	minute: "2-digit",
+	hourCycle: "h23"
+});
+//#endregion
 //#region server/logic.ts
 /**
 * Every rule of the booking system, ported from the old Postgres functions
@@ -19831,7 +19875,9 @@ var toSettings = (r) => ({
 	bookingOpen: Boolean(r.booking_open),
 	sdDayStart: hhmm(r.sd_day_start),
 	sdDayEnd: hhmm(r.sd_day_end),
-	sdSlotMinutes: r.sd_slot_minutes
+	sdSlotMinutes: r.sd_slot_minutes,
+	breakStart: hhmm(r.break_start),
+	breakEnd: hhmm(r.break_end)
 });
 var toTeacher = (r) => ({
 	id: r.id,
@@ -19871,6 +19917,7 @@ var teacherMinutes = (s, t) => t.slot_minutes ?? (t.level === "sd" ? s.sd_slot_m
 * Is this the start of one of this teacher's slots on the event day? The
 * level gives the day (start, end, slot length); a teacher can override the
 * first slot, the length and the number of slots (null = until the level's end).
+* Nothing starts in (or runs into) the break. Same helper as the browser.
 */
 function teacherSlotOk(s, t, slotMs) {
 	const local = new Date(slotMs + TZ_OFFSET_MS).toISOString();
@@ -19880,9 +19927,11 @@ function teacherSlotOk(s, t, slotMs) {
 	const dStart = minutes(t.day_start ?? (sd ? s.sd_day_start : s.day_start));
 	const dEnd = minutes(sd ? s.sd_day_end : s.day_end);
 	const len = teacherMinutes(s, t);
-	if (tMin < dStart || (tMin - dStart) % len !== 0) return false;
-	if (t.slot_count != null) return (tMin - dStart) / len < t.slot_count;
-	return tMin + len <= dEnd;
+	const brk = breakMinutes({
+		breakStart: hhmm(s.break_start),
+		breakEnd: hhmm(s.break_end)
+	});
+	return slotMinuteList(dStart, len, dEnd, t.slot_count, brk).includes(tMin);
 }
 /** SD: '1'…'6'; SMP–SMA: '7A'…'12Z'. */
 var classFitsLevel = (cls, level) => level === "sd" ? /^[1-6]$/.test(cls ?? "") : /^(7|8|9|10|11|12)[A-Z]$/.test(cls ?? "");
@@ -20334,12 +20383,16 @@ function createBackend(pool, database, clock = Date.now) {
 			const okDate = DATE_RE.test(str(x.eventDate)) && !Number.isNaN(Date.parse(str(x.eventDate) + "T00:00:00Z"));
 			const len = (v) => Number.isInteger(v) && v >= 5 && v <= 60;
 			if (!okDate || !times.every((t) => TIME_RE.test(t)) || minutes(times[0]) >= minutes(times[1]) || minutes(times[2]) >= minutes(times[3]) || !len(x.slotMinutes) || !len(x.sdSlotMinutes)) fail("INVALID_INPUT");
+			const brk = [x.breakStart, x.breakEnd].map((v) => trimOrNull(v));
+			if (brk[0] || brk[1]) {
+				if (!brk.every((t) => t && TIME_RE.test(t) && minutes(t) % 5 === 0) || minutes(brk[0]) >= minutes(brk[1])) fail("INVALID_INPUT");
+			}
 			await tx(pool, async (c) => {
 				const old = await settingsRow(c, "FOR UPDATE");
 				const days = Math.round((Date.parse(str(x.eventDate)) - Date.parse(old.event_date)) / 864e5);
 				if (days) await c.query("UPDATE bookings SET slot_start = slot_start + INTERVAL ? DAY ORDER BY slot_start " + (days > 0 ? "DESC" : "ASC"), [days]);
 				await c.query(`UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?,
-             sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, updated_at = ? WHERE id = 1`, [
+             sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?, updated_at = ? WHERE id = 1`, [
 					x.eventDate,
 					times[0],
 					times[1],
@@ -20348,6 +20401,8 @@ function createBackend(pool, database, clock = Date.now) {
 					times[2],
 					times[3],
 					x.sdSlotMinutes,
+					brk[0],
+					brk[1],
 					sqlTime(clock())
 				]);
 				const s = await settingsRow(c);

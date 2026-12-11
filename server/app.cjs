@@ -19578,8 +19578,9 @@ var TABLE = "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
 var addColumn = (table, column, definition) => async (pool) => {
 	if (!await one(pool, "SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?", [table, column])) await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
 };
-var MIGRATIONS = [[
-	`CREATE TABLE IF NOT EXISTS settings (
+var MIGRATIONS = [
+	[
+		`CREATE TABLE IF NOT EXISTS settings (
       id               TINYINT     NOT NULL PRIMARY KEY,
       event_date       DATE        NOT NULL,
       day_start        TIME        NOT NULL,
@@ -19591,10 +19592,10 @@ var MIGRATIONS = [[
       sd_slot_minutes  INT         NOT NULL,
       updated_at       DATETIME(3) NOT NULL
     ) ${TABLE}`,
-	`INSERT IGNORE INTO settings
+		`INSERT IGNORE INTO settings
        (id, event_date, day_start, day_end, slot_minutes, booking_open, sd_day_start, sd_day_end, sd_slot_minutes, updated_at)
      VALUES (1, '2026-10-17', '08:30', '12:30', 10, 1, '08:00', '12:00', 15, UTC_TIMESTAMP(3))`,
-	`CREATE TABLE IF NOT EXISTS teachers (
+		`CREATE TABLE IF NOT EXISTS teachers (
       id              CHAR(36)     NOT NULL PRIMARY KEY,
       name            VARCHAR(120) NOT NULL,
       level           VARCHAR(8)   NOT NULL DEFAULT 'smp_sma',
@@ -19611,7 +19612,7 @@ var MIGRATIONS = [[
       slot_minutes    INT          NULL,
       created_at      DATETIME(3)  NOT NULL
     ) ${TABLE}`,
-	`CREATE TABLE IF NOT EXISTS bookings (
+		`CREATE TABLE IF NOT EXISTS bookings (
       id           CHAR(36)    NOT NULL PRIMARY KEY,
       code         CHAR(5)     CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
       teacher_id   CHAR(36)    NOT NULL,
@@ -19634,35 +19635,38 @@ var MIGRATIONS = [[
       KEY bookings_slot_idx (slot_start),
       CONSTRAINT bookings_teacher_fk FOREIGN KEY (teacher_id) REFERENCES teachers (id) ON DELETE CASCADE
     ) ${TABLE}`,
-	`CREATE TABLE IF NOT EXISTS sessions (
+		`CREATE TABLE IF NOT EXISTS sessions (
       token       CHAR(64)    CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
       role        VARCHAR(8)  NOT NULL,
       teacher_id  CHAR(36)    NULL,
       expires_at  DATETIME(3) NOT NULL,
       CONSTRAINT sessions_teacher_fk FOREIGN KEY (teacher_id) REFERENCES teachers (id) ON DELETE CASCADE
     ) ${TABLE}`,
-	`CREATE TABLE IF NOT EXISTS secrets (
+		`CREATE TABLE IF NOT EXISTS secrets (
       name  VARCHAR(32)  NOT NULL PRIMARY KEY,
       salt  VARCHAR(128) NOT NULL,
       hash  CHAR(64)     NOT NULL
     ) ${TABLE}`,
-	`CREATE TABLE IF NOT EXISTS login_failures (
+		`CREATE TABLE IF NOT EXISTS login_failures (
       id        BIGINT      NOT NULL AUTO_INCREMENT PRIMARY KEY,
       lock_key  VARCHAR(64) NOT NULL,
       at        DATETIME(3) NOT NULL,
       KEY login_failures_key_at (lock_key, at)
     ) ${TABLE}`,
-	`CREATE TABLE IF NOT EXISTS teacher_notes (
+		`CREATE TABLE IF NOT EXISTS teacher_notes (
       booking_id  CHAR(36)    NOT NULL PRIMARY KEY,
       note        TEXT        NOT NULL,
       updated_at  DATETIME(3) NOT NULL
     ) ${TABLE}`,
-	`CREATE TABLE IF NOT EXISTS live_versions (
+		`CREATE TABLE IF NOT EXISTS live_versions (
       topic    VARCHAR(16) NOT NULL PRIMARY KEY,
       version  BIGINT      NOT NULL DEFAULT 0
     ) ${TABLE}`,
-	`INSERT IGNORE INTO live_versions (topic, version) VALUES ('slots', 0), ('teachers', 0), ('settings', 0)`
-], [addColumn("settings", "break_start", "TIME NULL"), addColumn("settings", "break_end", "TIME NULL")]];
+		`INSERT IGNORE INTO live_versions (topic, version) VALUES ('slots', 0), ('teachers', 0), ('settings', 0)`
+	],
+	[addColumn("settings", "break_start", "TIME NULL"), addColumn("settings", "break_end", "TIME NULL")],
+	[addColumn("settings", "sd_break_start", "TIME NULL"), addColumn("settings", "sd_break_end", "TIME NULL")]
+];
 /** Creates/updates the tables. Returns how many migrations were applied. */
 async function applySchema(pool) {
 	await pool.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -19877,7 +19881,9 @@ var toSettings = (r) => ({
 	sdDayEnd: hhmm(r.sd_day_end),
 	sdSlotMinutes: r.sd_slot_minutes,
 	breakStart: hhmm(r.break_start),
-	breakEnd: hhmm(r.break_end)
+	breakEnd: hhmm(r.break_end),
+	sdBreakStart: hhmm(r.sd_break_start),
+	sdBreakEnd: hhmm(r.sd_break_end)
 });
 var toTeacher = (r) => ({
 	id: r.id,
@@ -19917,7 +19923,7 @@ var teacherMinutes = (s, t) => t.slot_minutes ?? (t.level === "sd" ? s.sd_slot_m
 * Is this the start of one of this teacher's slots on the event day? The
 * level gives the day (start, end, slot length); a teacher can override the
 * first slot, the length and the number of slots (null = until the level's end).
-* Nothing starts in (or runs into) the break. Same helper as the browser.
+* Nothing starts in (or runs into) the level's break. Same helper as the browser.
 */
 function teacherSlotOk(s, t, slotMs) {
 	const local = new Date(slotMs + TZ_OFFSET_MS).toISOString();
@@ -19927,7 +19933,10 @@ function teacherSlotOk(s, t, slotMs) {
 	const dStart = minutes(t.day_start ?? (sd ? s.sd_day_start : s.day_start));
 	const dEnd = minutes(sd ? s.sd_day_end : s.day_end);
 	const len = teacherMinutes(s, t);
-	const brk = breakMinutes({
+	const brk = breakMinutes(sd ? {
+		breakStart: hhmm(s.sd_break_start),
+		breakEnd: hhmm(s.sd_break_end)
+	} : {
 		breakStart: hhmm(s.break_start),
 		breakEnd: hhmm(s.break_end)
 	});
@@ -20383,16 +20392,22 @@ function createBackend(pool, database, clock = Date.now) {
 			const okDate = DATE_RE.test(str(x.eventDate)) && !Number.isNaN(Date.parse(str(x.eventDate) + "T00:00:00Z"));
 			const len = (v) => Number.isInteger(v) && v >= 5 && v <= 60;
 			if (!okDate || !times.every((t) => TIME_RE.test(t)) || minutes(times[0]) >= minutes(times[1]) || minutes(times[2]) >= minutes(times[3]) || !len(x.slotMinutes) || !len(x.sdSlotMinutes)) fail("INVALID_INPUT");
-			const brk = [x.breakStart, x.breakEnd].map((v) => trimOrNull(v));
-			if (brk[0] || brk[1]) {
-				if (!brk.every((t) => t && TIME_RE.test(t) && minutes(t) % 5 === 0) || minutes(brk[0]) >= minutes(brk[1])) fail("INVALID_INPUT");
-			}
+			const breakPair = (a, b) => {
+				const brk = [a, b].map((v) => trimOrNull(v));
+				if (brk[0] || brk[1]) {
+					if (!brk.every((t) => t && TIME_RE.test(t) && minutes(t) % 5 === 0) || minutes(brk[0]) >= minutes(brk[1])) fail("INVALID_INPUT");
+				}
+				return brk;
+			};
+			const brk = breakPair(x.breakStart, x.breakEnd);
+			const sdBrk = breakPair(x.sdBreakStart, x.sdBreakEnd);
 			await tx(pool, async (c) => {
 				const old = await settingsRow(c, "FOR UPDATE");
 				const days = Math.round((Date.parse(str(x.eventDate)) - Date.parse(old.event_date)) / 864e5);
 				if (days) await c.query("UPDATE bookings SET slot_start = slot_start + INTERVAL ? DAY ORDER BY slot_start " + (days > 0 ? "DESC" : "ASC"), [days]);
 				await c.query(`UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?,
-             sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?, updated_at = ? WHERE id = 1`, [
+             sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?,
+             sd_break_start = ?, sd_break_end = ?, updated_at = ? WHERE id = 1`, [
 					x.eventDate,
 					times[0],
 					times[1],
@@ -20403,6 +20418,8 @@ function createBackend(pool, database, clock = Date.now) {
 					x.sdSlotMinutes,
 					brk[0],
 					brk[1],
+					sdBrk[0],
+					sdBrk[1],
 					sqlTime(clock())
 				]);
 				const s = await settingsRow(c);

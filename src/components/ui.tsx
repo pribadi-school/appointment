@@ -297,12 +297,9 @@ export const toneFor = (key: string): Tone => {
 };
 
 /** Square tile with an icon, in one of the accent pairs. */
-export function IconTile({ tone, children, className }: { tone: Tone; children: ReactNode; className?: string }) {
-  return (
-    <span aria-hidden className={cx('inline-flex shrink-0 items-center justify-center', TONES[tone], className ?? 'size-10 rounded-tile')}>
-      {children}
-    </span>
-  );
+/** Decorative icon tile. Turned off on 11 Dec 2026 (no decorative icons on any page): renders nothing. */
+export function IconTile(_: { tone: Tone; children: ReactNode; className?: string }) {
+  return null;
 }
 
 /** Badge with initials (or an SD grade number): rounded square in an accent colour. */

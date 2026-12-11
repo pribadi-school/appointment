@@ -48,12 +48,9 @@ function NowChoose() {
         <h1 className="text-[28px] leading-tight font-extrabold">{t('now_title')}</h1>
         <p className="mt-2 mb-6 text-base text-muted-foreground">{t('now_choose')}</p>
         <ul className="grid gap-3 sm:grid-cols-2">
-          {options.map(({ to, title, icon: Icon }) => (
+          {options.map(({ to, title }) => (
             <li key={to}>
               <Link to={to} className="flex h-full items-center gap-4 rounded-card border border-border bg-surface p-4 shadow-card transition-colors duration-150 hover:border-action">
-                <span className={cx('inline-flex size-14 shrink-0 items-center justify-center rounded-2xl', to === '/now/sd' ? TONES.amber : TONES.blue)} aria-hidden>
-                  <Icon className="size-6" />
-                </span>
                 <span className="min-w-0 flex-1 text-lg leading-snug font-extrabold text-foreground">{title}</span>
                 <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-action-tint text-action" aria-hidden>
                   <ChevronRight className="size-5" />

@@ -4,7 +4,7 @@
  * the "By room" view.
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clock, Coffee, LayoutGrid, MapPin, Search, Users } from 'lucide-react';
+import { Check, Coffee, LayoutGrid, MapPin, Search, Users } from 'lucide-react';
 import { BreakBodyCell, BreakHeadCell, breakColumn, inBreak } from '../components/BreakMarker';
 import { DayTabs, defaultDay } from '../components/DayTabs';
 import { Header } from '../components/Header';
@@ -85,9 +85,6 @@ export default function BoardPage() {
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 pt-4 pb-6 xl:px-8">
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-3 py-1">
-            <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-2xl bg-tone-amber text-on-tone-amber" aria-hidden>
-              <Clock className="size-6" />
-            </span>
             <div>
               <p className="text-lg leading-tight font-extrabold text-foreground tabular-nums xl:text-2xl" aria-live="polite">
                 {nowText}
@@ -300,9 +297,6 @@ function RoomsView({ settings, teachers, now }: { settings: Settings | null; tea
       {rooms.map(([room, list]) => (
         <Card key={room} as="section" className="p-4 shadow-card">
           <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold xl:text-lg">
-            <span className="inline-flex size-8 items-center justify-center rounded-[10px] bg-tone-teal text-on-tone-teal" aria-hidden>
-              <MapPin className="size-4" />
-            </span>
             {room || t('b_noRoom')}
           </h2>
           <ul className="divide-y divide-border">

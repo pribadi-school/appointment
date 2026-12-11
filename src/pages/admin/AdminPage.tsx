@@ -4,7 +4,7 @@
  * Everything a school staff member needs to run the day without code.
  */
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from 'react';
-import { CalendarCog, LayoutGrid, List, LogOut, QrCode, ShieldCheck, Users } from 'lucide-react';
+import { CalendarCog, LayoutGrid, List, LogOut, QrCode, Users } from 'lucide-react';
 import { Header } from '../../components/Header';
 import { useToast } from '../../components/Toast';
 import { Button, Field, Notice, cx } from '../../components/ui';
@@ -72,9 +72,6 @@ function AdminLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
       <Header title={t('a_title')} />
       <main className="mx-auto max-w-md px-4 pt-8 pb-16 sm:pt-16">
         <div className="sm:rounded-hero sm:bg-surface sm:p-9 sm:shadow-float">
-        <span className="mb-4 inline-flex size-14 items-center justify-center rounded-2xl bg-tone-coral text-on-tone-coral" aria-hidden>
-          <ShieldCheck className="size-7" />
-        </span>
         <h1 className="mb-6 text-2xl font-extrabold">{t('a_signInTitle')}</h1>
         <form onSubmit={submit} className="space-y-[18px]">
           <Field label={t('a_password')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />

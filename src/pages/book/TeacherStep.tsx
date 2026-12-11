@@ -3,7 +3,7 @@
  * The homeroom teacher (Student Led Conference) must be booked before any other teacher.
  */
 import { useMemo, useState } from 'react';
-import { Check, ChevronRight, Lock, MapPin, Presentation, Search, X } from 'lucide-react';
+import { Check, ChevronRight, Lock, MapPin, Search, X } from 'lucide-react';
 import { StickyBar } from '../../components/Header';
 import { Avatar, Skeleton, StatusPill, cx, toneFor } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
@@ -60,9 +60,6 @@ export function TeacherStep({ flow }: { flow: Flow }) {
       {slcPending && slcTeacher && (
         // Required first step: yellow callout (design P3).
         <div role="status" className="mb-4 flex gap-3 rounded-[18px] bg-highlight-tint p-4">
-          <span aria-hidden className="inline-flex size-10 shrink-0 items-center justify-center rounded-tile bg-highlight text-highlight-fg">
-            <Presentation className="size-5" />
-          </span>
           <span className="flex flex-col gap-1">
             <span className="text-[15px] leading-5 font-extrabold text-highlight-fg">{t('slc_title')}</span>
             <span className="text-[13px] leading-[19px] text-highlight-fg-soft">{t('slc_first', { teacher: slcTeacher.name })}</span>

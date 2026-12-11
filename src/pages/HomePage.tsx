@@ -6,7 +6,7 @@
 import { Link } from 'react-router';
 import { ArrowRight, Backpack, CalendarCheck, GraduationCap, Lock, type School } from 'lucide-react';
 import { Header } from '../components/Header';
-import { Notice, TONES, cx } from '../components/ui';
+import { Notice, cx } from '../components/ui';
 import { useI18n, type MessageKey } from '../lib/i18n';
 import { useLive } from '../lib/live';
 import { levelDates } from '../lib/time';
@@ -65,7 +65,7 @@ export function HomePage() {
           <div className="mx-auto max-w-3xl px-4 pt-5 pb-3">
             <h2 className="mx-1 mb-3 text-[17px] leading-[22px] font-extrabold text-foreground">{t('home_choose')}</h2>
             <ul className="grid grid-cols-2 gap-3">
-              {LEVELS.map(({ level, to, title, sub, icon: Icon, featured }) => {
+              {LEVELS.map(({ level, to, title, sub, featured }) => {
                 // Each level opens for booking on its own; a closed one says so (icon + label).
                 const closed = settings && !bookingOpenFor(settings, level);
                 return (
@@ -79,13 +79,8 @@ export function HomePage() {
                           : 'border border-border bg-surface-page text-foreground hover:border-action',
                       )}
                     >
-                      <span className="flex items-center justify-between">
-                        <span
-                          aria-hidden
-                          className={cx('inline-flex size-11 items-center justify-center rounded-[14px]', featured ? 'bg-hero-circle text-on-primary' : TONES.amber)}
-                        >
-                          <Icon className="size-[22px]" />
-                        </span>
+                      <span className="flex items-center justify-end">
+                        
                         <ArrowRight className={cx('size-5', !featured && 'text-action')} aria-hidden />
                       </span>
                       <span className="flex flex-col">

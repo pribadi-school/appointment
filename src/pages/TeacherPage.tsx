@@ -294,11 +294,9 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
               { label: t('a_stat_done'), value: real.filter((b) => b.status === 'done').length, tone: 'bg-tone-green text-on-tone-green', icon: Check },
               { label: t('a_stat_noShow'), value: real.filter((b) => b.status === 'no_show').length, tone: 'bg-tone-coral text-on-tone-coral', icon: UserX },
               { label: t('a_stat_free'), value: Math.max(0, starts.length - (bookings?.length ?? 0)), tone: 'bg-tone-amber text-on-tone-amber', icon: Clock },
-            ].map(({ label, value, tone, icon: Icon }) => (
+            ].map(({ label, value, tone }) => (
               <div key={label} className={cx('flex items-center gap-3 rounded-2xl px-3.5 py-3', tone)}>
-                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-surface">
-                  <Icon className="size-[18px]" aria-hidden />
-                </span>
+                
                 <span className="min-w-0">
                   <span className="block text-xl leading-6 font-extrabold tabular-nums">{value}</span>
                   <span className="block truncate text-xs font-bold">{label}</span>

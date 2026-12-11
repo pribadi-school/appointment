@@ -13,13 +13,61 @@ export const hhmm = (t: string) => t.slice(0, 5);
 /** Epoch ms for a wall-clock time on the event day in Jakarta. */
 export const jakartaTime = (date: string, time: string) => Date.parse(`${date}T${hhmm(time)}:00+07:00`);
 
-/** One level's day: SMP–SMA and SD have their own times and slot lengths. */
-export type Schedule = { eventDate: string; dayStart: string; dayEnd: string; slotMinutes: number };
+/**
+ * One level's (or teacher's) day: SMP–SMA and SD have their own times and slot
+ * lengths; the break is the same for everyone. With a slot count the day is
+ * that many slots (skipping the break), otherwise it runs until dayEnd.
+ */
+export type Schedule = {
+  eventDate: string;
+  dayStart: string;
+  dayEnd: string;
+  slotMinutes: number;
+  breakStart: string | null;
+  breakEnd: string | null;
+  slotCount?: number | null;
+};
 
 export function scheduleFor(s: Settings, level: Level): Schedule {
+  const brk = { breakStart: s.breakStart ?? null, breakEnd: s.breakEnd ?? null };
   return level === 'sd'
-    ? { eventDate: s.eventDate, dayStart: s.sdDayStart, dayEnd: s.sdDayEnd, slotMinutes: s.sdSlotMinutes }
-    : { eventDate: s.eventDate, dayStart: s.dayStart, dayEnd: s.dayEnd, slotMinutes: s.slotMinutes };
+    ? { eventDate: s.eventDate, dayStart: s.sdDayStart, dayEnd: s.sdDayEnd, slotMinutes: s.sdSlotMinutes, ...brk }
+    : { eventDate: s.eventDate, dayStart: s.dayStart, dayEnd: s.dayEnd, slotMinutes: s.slotMinutes, ...brk };
+}
+
+/**
+ * Slot starts in minutes after midnight. Slots run from `start`, `len` long,
+ * until `end` (or for `count` slots when count is set). A slot that would
+ * touch the break [brk[0], brk[1]) is skipped and the run continues at the
+ * break's end. Shared with the server (teacherSlotOk), so both agree.
+ */
+export function slotMinuteList(start: number, len: number, end: number | null, count: number | null, brk: [number, number] | null): number[] {
+  const out: number[] = [];
+  if (!(len > 0)) return out;
+  let t = start;
+  while (count != null ? out.length < count : t + len <= (end ?? -1)) {
+    if (brk && t < brk[1] && t + len > brk[0]) {
+      t = brk[1];
+      continue;
+    }
+    out.push(t);
+    t += len;
+  }
+  return out;
+}
+
+/** The break as [start, end) minutes after midnight, or null when there is none (or it's invalid). */
+export function breakMinutes(s: { breakStart?: string | null; breakEnd?: string | null }): [number, number] | null {
+  if (!s.breakStart || !s.breakEnd) return null;
+  const a = toMin(s.breakStart);
+  const b = toMin(s.breakEnd);
+  return a < b ? [a, b] : null;
+}
+
+/** The break as epoch ms [start, end) on the event day, or null. */
+export function breakOf(s: Schedule | Settings): [number, number] | null {
+  if (!breakMinutes(s)) return null;
+  return [jakartaTime(s.eventDate, s.breakStart!), jakartaTime(s.eventDate, s.breakEnd!)];
 }
 
 /** What a teacher can override about their level's day (each null = the level's). */
@@ -40,8 +88,14 @@ export function teacherSchedule(s: Settings, t: OwnSchedule): Schedule {
   const lvl = scheduleFor(s, t.level);
   const dayStart = t.dayStart ?? lvl.dayStart;
   const slotMinutes = t.slotMinutes ?? lvl.slotMinutes;
-  const dayEnd = t.slotCount ? toHhmm(toMin(dayStart) + t.slotCount * slotMinutes) : lvl.dayEnd;
-  return { eventDate: s.eventDate, dayStart, dayEnd, slotMinutes };
+  const slotCount = t.slotCount || null;
+  let dayEnd = lvl.dayEnd;
+  if (slotCount) {
+    // Counted day: ends when its last slot ends (later by the break, if the break falls inside it).
+    const list = slotMinuteList(toMin(dayStart), slotMinutes, null, slotCount, breakMinutes(lvl));
+    dayEnd = toHhmm(list.length ? list[list.length - 1] + slotMinutes : toMin(dayStart));
+  }
+  return { ...lvl, dayStart, dayEnd, slotMinutes, slotCount };
 }
 
 /** A teacher's slot length. */
@@ -61,8 +115,9 @@ export function levelGrid(s: Settings, level: Level, teachers: OwnSchedule[]) {
 }
 
 /** Column of a mixed grid that holds `now`: the last start at or before now, while the day runs. */
-export function gridCurrentIndex(starts: number[], now: number, end: number) {
+export function gridCurrentIndex(starts: number[], now: number, end: number, brk: [number, number] | null = null) {
   if (!starts.length || now < starts[0] || now >= end) return -1;
+  if (brk && now >= brk[0] && now < brk[1]) return -1; // during the break no slot column is current
   let i = starts.length - 1;
   while (i > 0 && starts[i] > now) i--;
   return i;
@@ -74,13 +129,10 @@ export const minutesFor = (s: Settings, level: Level) => scheduleFor(s, level).s
 /** Do [a, a+aMin) and [b, b+bMin) overlap? Used for "one room at a time". */
 export const overlaps = (a: number, aMin: number, b: number, bMin: number) => a < b + bMin * MINUTE && b < a + aMin * MINUTE;
 
-/** All slot start times (epoch ms) for one level's day. */
+/** All slot start times (epoch ms) for one level's or teacher's day, skipping the break. */
 export function slotStarts(s: Schedule): number[] {
-  const start = jakartaTime(s.eventDate, s.dayStart);
-  const end = jakartaTime(s.eventDate, s.dayEnd);
-  const out: number[] = [];
-  for (let t = start; t + s.slotMinutes * MINUTE <= end; t += s.slotMinutes * MINUTE) out.push(t);
-  return out;
+  const day = jakartaTime(s.eventDate, '00:00');
+  return slotMinuteList(toMin(s.dayStart), s.slotMinutes, toMin(s.dayEnd), s.slotCount ?? null, breakMinutes(s)).map((m) => day + m * MINUTE);
 }
 
 const timeFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

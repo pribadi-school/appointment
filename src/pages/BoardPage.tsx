@@ -3,13 +3,14 @@
  * only Available / Taken / In progress / Done, plus class + initial in
  * the "By room" view.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clock, LayoutGrid, MapPin, Search, Users } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Clock, Coffee, LayoutGrid, MapPin, Search, Users } from 'lucide-react';
+import { BreakBodyCell, BreakHeadCell, breakColumn, inBreak } from '../components/BreakMarker';
 import { Header } from '../components/Header';
 import { Card, PulseDot, Segmented, Skeleton, cx } from '../components/ui';
 import { useI18n } from '../lib/i18n';
 import { slotKey, useLive, useNow } from '../lib/live';
-import { currentSlotIndex, fmtDate, fmtTime, gridCurrentIndex, jakartaDate, levelGrid, slotStarts, slotState, teacherSchedule, type SlotState } from '../lib/time';
+import { breakOf, currentSlotIndex, fmtDate, fmtTime, gridCurrentIndex, jakartaDate, levelGrid, slotStarts, slotState, teacherSchedule, type SlotState } from '../lib/time';
 import type { Level, Teacher } from '../lib/types';
 
 type View = 'grid' | 'rooms';
@@ -176,7 +177,9 @@ function GridSection({
   const { slots, flashing, settings } = useLive();
   const statusLabel = useStatusLabels();
   const scroller = useRef<HTMLDivElement>(null);
-  const current = gridCurrentIndex(starts, now, end);
+  const brk = settings ? breakOf(settings) : null;
+  const current = gridCurrentIndex(starts, now, end, brk);
+  const breakCol = breakColumn(starts, brk);
 
   // Auto-scroll the grid so the current time column is in view.
   useEffect(() => {
@@ -212,8 +215,9 @@ function GridSection({
                   {t('b_teacher')}
                 </th>
                 {starts.map((s, i) => (
+                  <Fragment key={s}>
+                  {i === breakCol && brk && <BreakHeadCell range={brk} active={inBreak(brk, now)} />}
                   <th
-                    key={s}
                     scope="col"
                     data-col={i}
                     className={cx(
@@ -223,6 +227,7 @@ function GridSection({
                   >
                     {fmtTime(s)}
                   </th>
+                  </Fragment>
                 ))}
               </tr>
             </thead>
@@ -237,10 +242,13 @@ function GridSection({
                     <span className="block truncate text-xs text-muted-foreground">{teacher.room ?? '-'}</span>
                   </th>
                   {starts.map((s, i) => {
-                    if (!own.has(s)) return <td key={s} className="border-b border-border p-0.5" aria-hidden />;
+                    const pre = i === breakCol && brk ? <BreakBodyCell /> : null;
+                    if (!own.has(s)) return <Fragment key={s}>{pre}<td className="border-b border-border p-0.5" aria-hidden /></Fragment>;
                     const st = state(teacher, s);
                     return (
-                      <td key={s} className={cx('border-b border-border p-0.5', i === current && 'bg-action-tint')}>
+                      <Fragment key={s}>
+                      {pre}
+                      <td className={cx('border-b border-border p-0.5', i === current && 'bg-action-tint')}>
                         <span
                           role="img"
                           aria-label={`${teacher.name}, ${fmtTime(s)}: ${statusLabel[st]}`}
@@ -254,6 +262,7 @@ function GridSection({
                           <CellMark state={st} />
                         </span>
                       </td>
+                      </Fragment>
                     );
                   })}
                 </tr>
@@ -294,6 +303,7 @@ function RoomsView({ teachers, now }: { teachers: Teacher[]; now: number }) {
               const nextStart = starts.find((s) => s > now && slots.get(slotKey(teacher.id, s))?.status === 'taken');
               const nextEntry = nextStart ? slots.get(slotKey(teacher.id, nextStart)) : undefined;
               const flash = current >= 0 && flashing.has(slotKey(teacher.id, starts[current]));
+              const onBreak = !nowEntry && inBreak(breakOf(sch), now);
               return (
                 <li key={teacher.id} className="py-2.5">
                   <p className="truncate text-sm font-bold text-foreground">{teacher.name}</p>
@@ -304,7 +314,8 @@ function RoomsView({ teachers, now }: { teachers: Teacher[]; now: number }) {
                         {t('b_now_label')}
                       </p>
                       <p className="font-bold text-foreground">
-                        {nowEntry ? (nowEntry.label ?? t('st_taken')) : t('b_nobody')}
+                        {onBreak && <Coffee className="mr-1 inline size-3.5 text-muted-foreground" aria-hidden />}
+                        {nowEntry ? (nowEntry.label ?? t('st_taken')) : onBreak ? t('breakLabel') : t('b_nobody')}
                         {nowEntry?.status === 'done' && <Check className="ml-1 inline size-3.5 text-muted-foreground" aria-label={t('st_done')} />}
                       </p>
                     </div>

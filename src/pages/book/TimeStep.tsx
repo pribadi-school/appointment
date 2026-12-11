@@ -1,6 +1,7 @@
 /** Step 3: slot chips for the chosen teacher. Taken slots animate in live. */
 import { useEffect, useMemo, useRef } from 'react';
 import { Check, MapPin } from 'lucide-react';
+import { BreakMarker, breakBetween } from '../../components/BreakMarker';
 import { StickyBar } from '../../components/Header';
 import { useToast } from '../../components/Toast';
 import { Avatar, Button, Card, Notice, Skeleton, cx } from '../../components/ui';
@@ -8,7 +9,7 @@ import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { useTeacherSlots, type SlotView } from '../../lib/slots';
 import { avatarText, classLabel } from '../../lib/teachers';
-import { fmtTime, hourOf, overlaps, teacherMinutes } from '../../lib/time';
+import { breakOf, fmtTime, hourOf, overlaps, teacherMinutes } from '../../lib/time';
 import type { Flow } from '../BookPage';
 
 type ChipState = 'available' | 'selected' | 'taken' | 'busy' | 'passed';
@@ -62,11 +63,18 @@ export function TimeStep({ flow }: { flow: Flow }) {
     }
   }, [slots, busyAt, flow, toast, t]);
 
+  // Slots grouped by hour; a new group (after a break marker) where the break falls.
+  const brk = settings ? breakOf(settings) : null;
   const byHour = useMemo(() => {
-    const m = new Map<string, SlotView[]>();
-    for (const s of slots) m.set(hourOf(s.start), [...(m.get(hourOf(s.start)) ?? []), s]);
-    return [...m.entries()];
-  }, [slots]);
+    const out: { hour: string; list: SlotView[]; afterBreak: boolean }[] = [];
+    slots.forEach((s, i) => {
+      const afterBreak = breakBetween(brk, slots[i - 1]?.start, s.start);
+      const last = out[out.length - 1];
+      if (last && !afterBreak && last.hour === hourOf(s.start)) last.list.push(s);
+      else out.push({ hour: hourOf(s.start), list: [s], afterBreak });
+    });
+    return out;
+  }, [slots, brk?.[0], brk?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading || !teacher) {
     return (
@@ -115,8 +123,9 @@ export function TimeStep({ flow }: { flow: Flow }) {
       ) : null}
 
       <div className="mt-4 space-y-5" role="group" aria-label={t('time_heading')}>
-        {byHour.map(([hour, list]) => (
-          <div key={hour}>
+        {byHour.map(({ hour, list, afterBreak }) => (
+          <div key={list[0].key}>
+            {afterBreak && brk && <BreakMarker range={brk} className="mb-5" />}
             <p className="mb-2 text-sm font-semibold text-muted-foreground tabular-nums">{hour}</p>
             <div className="grid grid-cols-3 gap-2 min-[400px]:grid-cols-4 sm:grid-cols-6">
               {list.map((s) => {

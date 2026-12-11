@@ -1,9 +1,9 @@
 /** Event date, slot times/length per level (SMP–SMA and SD), the booking open/close switch, the teacher PIN, and maintenance. */
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { KeyRound, LogOut, RotateCcw, Trash2, Users } from 'lucide-react';
+import { Coffee, KeyRound, LogOut, RotateCcw, Trash2, Users } from 'lucide-react';
 import { BottomSheet } from '../../components/BottomSheet';
 import { useToast } from '../../components/Toast';
-import { Button, Card, Field, Notice, SelectField, Switch } from '../../components/ui';
+import { Button, Card, Field, FieldError, Notice, SelectField, Switch } from '../../components/ui';
 import { api } from '../../lib/api';
 import type { MaintenanceAction } from '../../lib/api/api';
 import { resetDemo } from '../../lib/api/demoApi';
@@ -24,7 +24,9 @@ export function SettingsTab() {
   useEffect(() => setF(settings), [settings]);
   if (!f || !settings) return null;
 
-  const valid = f.dayStart < f.dayEnd && f.sdDayStart < f.sdDayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate);
+  // Break: both empty, or both set with start < end.
+  const breakOk = (!f.breakStart && !f.breakEnd) || (!!f.breakStart && !!f.breakEnd && f.breakStart < f.breakEnd);
+  const valid = f.dayStart < f.dayEnd && f.sdDayStart < f.sdDayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) && breakOk;
   const changed = JSON.stringify(f) !== JSON.stringify(settings);
 
   return (
@@ -45,6 +47,38 @@ export function SettingsTab() {
           <LevelTimes level="smp_sma" f={f} setF={setF} />
           <LevelTimes level="sd" f={f} setF={setF} />
         </div>
+        <fieldset className="space-y-4 rounded-md border border-border p-4">
+          <legend className="flex items-center gap-1.5 px-1 text-sm font-bold text-foreground">
+            <Coffee className="size-4" aria-hidden />
+            {t('a_s_breakTitle')}
+          </legend>
+          <p className="text-sm text-muted-foreground">{t('a_s_breakNote')}</p>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
+            <Field
+              label={t('a_s_breakStart')}
+              type="time"
+              step={300}
+              value={f.breakStart ?? ''}
+              onChange={(e) => setF({ ...f, breakStart: e.target.value || null })}
+            />
+            <Field
+              label={t('a_s_breakEnd')}
+              type="time"
+              step={300}
+              value={f.breakEnd ?? ''}
+              onChange={(e) => setF({ ...f, breakEnd: e.target.value || null })}
+            />
+            <Button
+              variant="ghost"
+              className="col-span-2 lg:col-span-1"
+              disabled={!f.breakStart && !f.breakEnd}
+              onClick={() => setF({ ...f, breakStart: null, breakEnd: null })}
+            >
+              {t('a_s_breakClear')}
+            </Button>
+          </div>
+          {!breakOk && <FieldError>{t('a_s_breakBad')}</FieldError>}
+        </fieldset>
         <Button
           block
           loading={busy}

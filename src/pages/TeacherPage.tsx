@@ -5,7 +5,7 @@
  * Notes button: private notes saved on the server (private.teacher_notes), seen
  * by this teacher and the admin only, never by parents.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Ban, Check, ChevronDown, LogOut, MapPin, MessageCircle, NotebookPen, Search, UserX } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
 import { Header } from '../components/Header';
@@ -17,7 +17,8 @@ import { useLive, useNow } from '../lib/live';
 import { formatPhone } from '../lib/phone';
 import { KEYS, load, save } from '../lib/storage';
 import { avatarText, classLabel } from '../lib/teachers';
-import { currentSlotIndex, fmtRange, slotStarts, teacherSchedule } from '../lib/time';
+import { breakOf, currentSlotIndex, fmtRange, slotStarts, teacherSchedule } from '../lib/time';
+import { BreakMarker, breakBetween } from '../components/BreakMarker';
 import { errorCode, type Booking, type ErrorCode, type Session } from '../lib/types';
 import { waLink } from '../lib/whatsapp';
 
@@ -217,7 +218,7 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
 
   // The teacher's own level decides the times (SD and SMP–SMA differ).
   const sch = settings && teacher ? teacherSchedule(settings, teacher) : null;
-  const starts = useMemo(() => (sch ? slotStarts(sch) : []), [sch?.dayStart, sch?.dayEnd, sch?.slotMinutes, sch?.eventDate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const starts = useMemo(() => (sch ? slotStarts(sch) : []), [sch?.dayStart, sch?.dayEnd, sch?.slotMinutes, sch?.eventDate, sch?.breakStart, sch?.breakEnd, sch?.slotCount]); // eslint-disable-line react-hooks/exhaustive-deps
   const minutes = sch?.slotMinutes ?? 10;
   const current = currentSlotIndex(starts, minutes, now);
   const byStart = useMemo(() => new Map((bookings ?? []).map((b) => [b.slotStart, b])), [bookings]);
@@ -283,9 +284,15 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
               const b = byStart.get(s);
               const isNow = i === current;
               const past = s + minutes * 60_000 <= now;
+              const brk = sch ? breakOf(sch) : null;
               return (
+                <Fragment key={s}>
+                {breakBetween(brk, starts[i - 1], s) && brk && (
+                  <li>
+                    <BreakMarker range={brk} />
+                  </li>
+                )}
                 <li
-                  key={s}
                   ref={isNow ? currentRow : undefined}
                   aria-current={isNow ? 'time' : undefined}
                   className={cx(
@@ -361,6 +368,7 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                     )}
                   </div>
                 </li>
+                </Fragment>
               );
             })}
           </ol>

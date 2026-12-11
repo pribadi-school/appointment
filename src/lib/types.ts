@@ -14,6 +14,8 @@ export type Settings = {
   sdDayStart: string; // "08:00" — SD has its own day
   sdDayEnd: string; // "12:00"
   sdSlotMinutes: number; // 15
+  breakStart: string | null; // "10:00" — one break for everyone, or null
+  breakEnd: string | null; // "10:15"
 };
 
 export type Teacher = {

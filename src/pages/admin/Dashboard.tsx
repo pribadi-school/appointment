@@ -1,12 +1,13 @@
 /** Admin dashboard: key numbers, open/close switch and the full-detail grid (one per level). */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Check, UserX } from 'lucide-react';
 import { Card, Skeleton, Switch, cx } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useLive, useNow } from '../../lib/live';
 import { classLabel } from '../../lib/teachers';
-import { fmtTime, gridCurrentIndex, levelGrid, slotStarts, teacherSchedule } from '../../lib/time';
+import { breakOf, fmtTime, gridCurrentIndex, levelGrid, slotStarts, teacherSchedule } from '../../lib/time';
+import { BreakBodyCell, BreakHeadCell, breakColumn, inBreak } from '../../components/BreakMarker';
 import type { Booking, Level, Teacher } from '../../lib/types';
 import { useAdmin } from './AdminPage';
 import { SlotSheet } from './SlotSheet';
@@ -113,7 +114,9 @@ function LevelGrid({
   const { now } = useNow(15_000);
   const { settings } = useLive();
   const scroller = useRef<HTMLDivElement>(null);
-  const current = gridCurrentIndex(starts, now, end);
+  const brk = settings ? breakOf(settings) : null;
+  const current = gridCurrentIndex(starts, now, end, brk);
+  const breakCol = breakColumn(starts, brk);
 
   useEffect(() => {
     const col = scroller.current?.querySelector<HTMLElement>(`[data-col="${current}"]`);
@@ -148,8 +151,9 @@ function LevelGrid({
                   {t('a_col_teacher')}
                 </th>
                 {starts.map((s, i) => (
+                  <Fragment key={s}>
+                  {i === breakCol && brk && <BreakHeadCell range={brk} active={inBreak(brk, now)} />}
                   <th
-                    key={s}
                     data-col={i}
                     className={cx(
                       'sticky top-0 z-10 border-b border-border px-0.5 py-2 text-center text-xs font-bold tabular-nums',
@@ -158,6 +162,7 @@ function LevelGrid({
                   >
                     {fmtTime(s)}
                   </th>
+                  </Fragment>
                 ))}
               </tr>
             </thead>
@@ -172,12 +177,15 @@ function LevelGrid({
                     </span>
                   </th>
                   {starts.map((s, i) => {
+                    const pre = i === breakCol && brk ? <BreakBodyCell /> : null;
                     // Past this class/teacher's own slot count: not on their schedule.
                     if (settings && !slotStarts(teacherSchedule(settings, teacher)).includes(s))
-                      return <td key={s} className="border-b border-border p-0.5" aria-hidden />;
+                      return <Fragment key={s}>{pre}<td className="border-b border-border p-0.5" aria-hidden /></Fragment>;
                     const b = map.get(`${teacher.id}|${s}`);
                     return (
-                      <td key={s} className={cx('border-b border-border p-0.5', i === current && 'bg-action-tint')}>
+                      <Fragment key={s}>
+                      {pre}
+                      <td className={cx('border-b border-border p-0.5', i === current && 'bg-action-tint')}>
                         <button
                           type="button"
                           onClick={() => onOpen(teacher.id, s)}
@@ -196,6 +204,7 @@ function LevelGrid({
                           {cell(b)}
                         </button>
                       </td>
+                      </Fragment>
                     );
                   })}
                 </tr>

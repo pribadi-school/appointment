@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startDatabase, type Harness } from './harness';
 import { parentLockName } from '../../server/db.ts';
 import type { Settings, Teacher } from '../../src/lib/types.ts';
+import { slotMinuteList } from '../../src/lib/time.ts';
 
 let db: Harness;
 let teacherA: string;
@@ -48,7 +49,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await q('DELETE FROM bookings');
   eventDate = jakartaDay(30);
-  await q('UPDATE settings SET booking_open = 1, event_date = ?', [eventDate]);
+  await q('UPDATE settings SET booking_open = 1, event_date = ?, break_start = NULL, break_end = NULL', [eventDate]);
 });
 
 describe('double booking is impossible', () => {
@@ -255,7 +256,7 @@ describe('primary school (SD)', () => {
     await book(g4, at('08:15'), '081211112222', 'Rafi', '4');
     const base: Settings = {
       eventDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
-      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15,
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null,
     };
     const save = (sdDayStart: string, sdSlotMinutes: number) => outcome(db.api.adminSaveSettings(token, { ...base, sdDayStart, sdSlotMinutes }));
     // 20-minute SD slots would put 08.15 off the grid → refused, nothing changes.
@@ -266,6 +267,75 @@ describe('primary school (SD)', () => {
     expect([s.sdDayStart, s.slotMinutes]).toEqual(['08:15', 10]);
     expect(await outcome(db.api.adminSaveSettings(token, { ...base, dayStart: '13:00' }))).toBe('INVALID_INPUT');
     await save('08:00', 15);
+  });
+});
+
+describe('break time', () => {
+  const m = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+  const hm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  const list = (start: string, len: number, end: string | null, count: number | null, brk: [string, string] | null) =>
+    slotMinuteList(m(start), len, end ? m(end) : null, count, brk && [m(brk[0]), m(brk[1])]).map(hm);
+
+  it('slots stop before the break and continue at its end', () => {
+    const l = list('08:30', 10, '12:30', null, ['10:00', '10:15']);
+    expect(l).toContain('09:50');
+    expect(l).not.toContain('10:00');
+    expect(l).not.toContain('10:10');
+    expect(l[l.indexOf('09:50') + 1]).toBe('10:15');
+    expect(l.at(-1)).toBe('12:15'); // fixed end: 12.15–12.25 is the last that fits
+    expect(l).toHaveLength(22);
+  });
+
+  it('a slot that would run into the break is dropped', () => {
+    const l = list('08:00', 15, '12:00', null, ['10:05', '10:20']);
+    expect(l).toContain('09:45'); // 09.45–10.00 fits
+    expect(l).not.toContain('10:00'); // 10.00–10.15 touches the break
+    expect(l[l.indexOf('09:45') + 1]).toBe('10:20');
+  });
+
+  it('a break over the day start, after the day end, or none', () => {
+    expect(list('08:30', 10, '12:30', null, ['08:00', '08:45'])[0]).toBe('08:45');
+    expect(list('08:30', 10, '12:30', null, ['13:00', '13:30'])).toEqual(list('08:30', 10, '12:30', null, null));
+  });
+
+  it('a counted day keeps its number of slots and ends later', () => {
+    const l = list('08:00', 15, null, 20, ['10:00', '10:30']);
+    expect(l).toHaveLength(20);
+    expect(l.at(-1)).toBe('13:15'); // was 12.45 without the break
+  });
+
+  it('the server refuses bookings in the break and takes them after it; counted grades keep their count', async () => {
+    const token = await adminToken();
+    const s = await db.api.getSettings();
+    await db.api.adminSaveSettings(token, { ...s, breakStart: '10:00', breakEnd: '10:15' });
+    expect(await db.api.getSettings()).toMatchObject({ breakStart: '10:00', breakEnd: '10:15' });
+    expect(await outcome(book(teacherA, at('10:00'), '081277700001'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(teacherA, at('10:10'), '081277700002'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(teacherA, at('10:15'), '081277700003'))).toBe('OK');
+    expect(await outcome(book(teacherA, at('12:20'), '081277700004'))).toBe('INVALID_SLOT'); // grid shifted by 5 min
+    // SD 15-min slots from 08.00: 10.00 is in the break, 10.15 is the next start.
+    const g1 = await sdTeacher(1);
+    expect(await outcome(book(g1, at('10:00'), '081277700005', 'Satu', '1'))).toBe('INVALID_SLOT');
+    expect(await outcome(book(g1, at('10:15'), '081277700006', 'Satu', '1'))).toBe('OK');
+    // Grade 5 (20 slots) keeps all 20: its last slot moves from 12.45 to 13.00.
+    const g5 = await sdTeacher(5);
+    expect(await outcome(book(g5, at('13:00'), '081277700007', 'Lima', '5'))).toBe('OK');
+    expect(await outcome(book(g5, at('13:15'), '081277700008', 'Lima', '5'))).toBe('INVALID_SLOT');
+  });
+
+  it('a break over an existing booking is refused; bad breaks are refused; clearing works', async () => {
+    const token = await adminToken();
+    const s = await db.api.getSettings();
+    await book(teacherA, at('10:00'), '081277700009');
+    const save = (breakStart: string | null, breakEnd: string | null) => outcome(db.api.adminSaveSettings(token, { ...s, breakStart, breakEnd }));
+    expect(await save('10:00', '10:15')).toBe('SCHEDULE_CONFLICT');
+    expect((await db.api.getSettings()).breakStart).toBeNull(); // rolled back
+    expect(await save('10:15', '10:00')).toBe('INVALID_INPUT');
+    expect(await save('10:00', null)).toBe('INVALID_INPUT');
+    expect(await save('10:03', '10:20')).toBe('INVALID_INPUT');
+    expect(await save('11:00', '11:10')).toBe('OK');
+    expect(await save(null, null)).toBe('OK');
+    expect((await db.api.getSettings()).breakStart).toBeNull();
   });
 });
 
@@ -450,7 +520,7 @@ describe('teacher and admin sessions', () => {
     const newDate = new Date(Date.parse(eventDate) + 7 * 86_400_000).toISOString().slice(0, 10);
     const s: Settings = {
       eventDate: newDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true,
-      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15,
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null,
     };
     await db.api.adminSaveSettings(token, s);
     expect((await db.api.getSlots())[0].slotStart).toBe(Date.parse(`${newDate}T12:20:00+07:00`));

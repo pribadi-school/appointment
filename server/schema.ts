@@ -17,7 +17,20 @@ import { one, rows, type Pool } from './db.ts';
 
 const TABLE = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 
-export const MIGRATIONS: string[][] = [
+/** A migration step: plain SQL, or a function for steps MySQL can't make re-runnable in SQL alone. */
+type Step = string | ((pool: Pool) => Promise<void>);
+
+/** ADD COLUMN only if it isn't there yet (MySQL 8 has no ADD COLUMN IF NOT EXISTS). */
+const addColumn = (table: string, column: string, definition: string): Step => async (pool) => {
+  const found = await one(
+    pool,
+    'SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+    [table, column],
+  );
+  if (!found) await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+};
+
+export const MIGRATIONS: Step[][] = [
   // 1 — everything the app needs
   [
     `CREATE TABLE IF NOT EXISTS settings (
@@ -130,6 +143,9 @@ export const MIGRATIONS: string[][] = [
     ) ${TABLE}`,
     `INSERT IGNORE INTO live_versions (topic, version) VALUES ('slots', 0), ('teachers', 0), ('settings', 0)`,
   ],
+
+  // 2 — one break for everyone (Jakarta wall time; both NULL = no break)
+  [addColumn('settings', 'break_start', 'TIME NULL'), addColumn('settings', 'break_end', 'TIME NULL')],
 ];
 
 /** Creates/updates the tables. Returns how many migrations were applied. */
@@ -144,7 +160,7 @@ export async function applySchema(pool: Pool): Promise<number> {
     const version = i + 1;
     if (done.has(version)) continue;
     // MySQL can't roll back CREATE/ALTER, so every statement must be safe to re-run.
-    for (const sql of statements) await pool.query(sql);
+    for (const step of statements) await (typeof step === 'string' ? pool.query(step) : step(pool));
     await pool.query('INSERT IGNORE INTO schema_migrations (version, applied_at) VALUES (?, UTC_TIMESTAMP(3))', [version]);
     applied++;
   }

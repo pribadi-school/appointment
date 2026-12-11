@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { Backpack, CalendarDays, ChevronRight, Clock, Link2, MapPin, School } from 'lucide-react';
+import { Backpack, CalendarDays, ChevronRight, Clock, Coffee, Link2, MapPin, School } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Header, SchoolLogo } from '../components/Header';
 import { Card, Skeleton, StatusPill, cx } from '../components/ui';
@@ -15,7 +15,8 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useLive, useNow } from '../lib/live';
 import { classLabel } from '../lib/teachers';
-import { fmtDate, fmtRange, fmtTime, jakartaDate, jakartaTime, slotStarts, teacherSchedule } from '../lib/time';
+import { breakOf, fmtDate, fmtRange, fmtTime, jakartaDate, jakartaTime, slotStarts, teacherSchedule } from '../lib/time';
+import { inBreak } from '../components/BreakMarker';
 import { type Booking, type Level, type Settings, type Teacher } from '../lib/types';
 
 const PAGE_MS = 15_000;
@@ -184,6 +185,8 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
   const shown = current.slice((page % pages) * perPage, (page % pages + 1) * perPage);
 
   const eventDay = settings && jakartaDate(now) === settings.eventDate;
+  const brk = settings ? breakOf(settings) : null;
+  const onBreak = Boolean(eventDay) && inBreak(brk, now);
 
   // Text scales with the screen height so it reads from across a hall.
   const sd = level === 'sd';
@@ -247,7 +250,14 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
         ) : !current.length ? (
           <div className="flex flex-1 items-center justify-center py-8">
             <Card className="w-full max-w-3xl p-[5vh] text-center">
-              <p className="text-[clamp(22px,3.6vh,48px)] font-bold">{t('now_none')}</p>
+              {onBreak && brk ? (
+                <p className="flex items-center justify-center gap-[0.4em] text-[clamp(22px,3.6vh,48px)] font-bold tabular-nums">
+                  <Coffee className="size-[1em] shrink-0 text-action" aria-hidden />
+                  {t('breakRange', { from: fmtTime(brk[0]), to: fmtTime(brk[1]) })}
+                </p>
+              ) : (
+                <p className="text-[clamp(22px,3.6vh,48px)] font-bold">{t('now_none')}</p>
+              )}
               <p className="mt-2 text-[clamp(16px,2.4vh,32px)] text-muted-foreground">
                 {eventDay && Number.isFinite(nextStart) ? t('now_nextAt', { time: fmtTime(nextStart) }) : eventDay ? t('b_ended') : t('b_eventDay', { date: fmtDate(settings.eventDate, lang) })}
               </p>

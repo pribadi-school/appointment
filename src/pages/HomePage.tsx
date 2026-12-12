@@ -39,13 +39,11 @@ export function HomePage() {
   const { settings } = useLive();
 
   return (
-    // One screen, no scrolling: the page is exactly the screen height and the
-    // illustration takes what is left (327 px at most); below ~560 px it scrolls.
-    <div className="flex h-dvh min-h-[560px] flex-col bg-action">
+    <div className="flex min-h-dvh flex-col bg-action">
       <Header />
-      <main className="flex min-h-0 flex-1 flex-col">
+      <main className="flex flex-1 flex-col">
         {/* Blue top area: eyebrow, title, one-line subtitle, then the illustration. */}
-        <div className="relative z-[1] mx-auto w-full max-w-3xl shrink-0 px-5 pt-6">
+        <div className="relative z-[1] mx-auto w-full max-w-3xl px-5 pt-6">
           <p className="flex items-center gap-2.5 text-xs font-extrabold tracking-[0.08em] text-highlight uppercase">
             <span aria-hidden className="h-0.5 w-[22px] shrink-0 bg-highlight" />
             {t('home_eyebrow')}
@@ -55,13 +53,13 @@ export function HomePage() {
             {settings && shortDates(levelDates(settings, 'smp_sma'), lang)}
           </p>
         </div>
-        <div className="mx-auto mt-4 flex min-h-[64px] w-full max-w-3xl shrink grow-0 basis-[327px] flex-col">
-          <HomeIllustration className="relative min-h-0 flex-1" />
+        <div className="mx-auto mt-4 w-full max-w-3xl">
+          <HomeIllustration />
         </div>
 
         {/* White panel with a straight top edge, filling the rest of the screen. */}
-        <div className="relative z-[1] -mt-4 flex-1 shrink-0 bg-surface shadow-panel">
-          <div className="mx-auto max-w-3xl px-4 pt-[26px] pb-4">
+        <div className="relative z-[1] -mt-4 flex-1 bg-surface shadow-panel">
+          <div className="mx-auto max-w-3xl px-4 pt-[26px] pb-8">
             <h2 className="mx-1 mb-3.5 text-[17px] leading-[22px] font-extrabold text-foreground">{t('home_choose')}</h2>
             <ul className="grid grid-cols-2 gap-3">
               {LEVELS.map(({ level, to, title, sub, icon: Icon, tone }) => {

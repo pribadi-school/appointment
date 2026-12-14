@@ -8,6 +8,8 @@ import type {
   Booking,
   BusySlot,
   Lang,
+  Level,
+  LevelInput,
   ParentDetails,
   PublicSlot,
   Session,
@@ -62,7 +64,8 @@ export interface Api {
   adminSaveTeacher(token: string, teacher: Partial<Teacher> & { name: string }): Promise<string>;
   adminSetRoomForSubject(token: string, subject: string | null, room: string): Promise<number>;
   adminDeleteTeacher(token: string, teacherId: string): Promise<void>;
-  adminSaveSettings(token: string, settings: Settings): Promise<void>;
+  /** Save one level from Event settings (booking switch, days, SLC times). Bookings move with a day's date. */
+  adminSaveLevel(token: string, level: Level, input: LevelInput): Promise<void>;
   /** Needs the admin password again. Returns how many sessions/bookings were removed. */
   adminMaintenance(token: string, password: string, action: MaintenanceAction): Promise<number>;
   /** Needs the admin password again. Signs every teacher out. */

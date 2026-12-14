@@ -53,7 +53,7 @@ const POSTS: Record<string, Handler> = {
   adminSaveTeacher: (b, a) => b.adminSaveTeacher(a.token, a.teacher as never),
   adminSetRoomForSubject: (b, a) => b.adminSetRoomForSubject(a.token, a.subject, a.room),
   adminDeleteTeacher: (b, a) => b.adminDeleteTeacher(a.token, a.teacherId),
-  adminSaveSettings: (b, a) => b.adminSaveSettings(a.token, a.settings as never),
+  adminSaveLevel: (b, a) => b.adminSaveLevel(a.token, a.level, a.input),
   adminMaintenance: (b, a) => b.adminMaintenance(a.token, a.password, a.action),
   adminSetTeacherPin: (b, a) => b.adminSetTeacherPin(a.token, a.password, a.pin),
 };

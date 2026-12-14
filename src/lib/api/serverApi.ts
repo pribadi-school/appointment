@@ -107,7 +107,7 @@ export function createServerApi(base: string): Api {
     adminSaveTeacher: (token, teacher) => post<string>('adminSaveTeacher', { token, teacher }),
     adminSetRoomForSubject: (token, subject, room) => post<number>('adminSetRoomForSubject', { token, subject, room }),
     adminDeleteTeacher: (token, teacherId) => post('adminDeleteTeacher', { token, teacherId }),
-    adminSaveSettings: (token, settings) => post('adminSaveSettings', { token, settings }),
+    adminSaveLevel: (token, level, input) => post('adminSaveLevel', { token, level, input }),
     adminMaintenance: (token, password, action) => post<number>('adminMaintenance', { token, password, action }),
     adminSetTeacherPin: (token, password, pin) => post('adminSetTeacherPin', { token, password, pin }),
   };

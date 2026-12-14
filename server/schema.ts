@@ -174,7 +174,57 @@ export const MIGRATIONS: Step[][] = [
 
   // 8 — which SMP–SMA day(s) have the break: 'both' | 'event' (event_date) | 'second' (smp_second_date)
   [addColumn('settings', 'break_days', "VARCHAR(8) NOT NULL DEFAULT 'both'")],
+
+  // 9 — each level's event days, each with its own times. Filled once from the
+  // settings row (whose old day columns stay, unused, so nothing is lost).
+  [
+    `CREATE TABLE IF NOT EXISTS event_days (
+      id             CHAR(36)    NOT NULL PRIMARY KEY,
+      level          VARCHAR(8)  NOT NULL,
+      date           DATE        NOT NULL,
+      day_start      TIME        NOT NULL,
+      day_end        TIME        NOT NULL,
+      slot_minutes   SMALLINT    NOT NULL,
+      pause_minutes  SMALLINT    NOT NULL DEFAULT 0,
+      break_start    TIME        NULL,
+      break_end      TIME        NULL,
+      UNIQUE KEY event_days_level_date_key (level, date)
+    ) ${TABLE}`,
+    (pool) => fillEventDays(pool).then(() => undefined),
+  ],
 ];
+
+type OldSettings = {
+  event_date: string; smp_second_date: string | null; break_days: string | null;
+  day_start: string; day_end: string; slot_minutes: number; pause_minutes: number; break_start: string | null; break_end: string | null;
+  sd_day_start: string; sd_day_end: string; sd_slot_minutes: number; sd_pause_minutes: number; sd_break_start: string | null; sd_break_end: string | null;
+};
+
+/**
+ * Migration 9's copy: today's settings row → event_days, only while the table
+ * is empty (safe to run again). SMP–SMA gets its event date and second day,
+ * the break only on the day(s) break_days says; SD gets the event date.
+ */
+export async function fillEventDays(pool: Pool): Promise<number> {
+  if (await one(pool, 'SELECT 1 AS x FROM event_days LIMIT 1')) return 0;
+  const s = await one<OldSettings>(pool, 'SELECT * FROM settings WHERE id = 1');
+  if (!s) return 0;
+  const second = s.smp_second_date && s.smp_second_date !== s.event_date ? s.smp_second_date : null;
+  const smpBreakOn = (date: string) =>
+    !second || !s.break_days || s.break_days === 'both' || date === (s.break_days === 'second' ? second : s.event_date);
+  const smp = [s.event_date, ...(second ? [second] : [])].map((date) => [
+    'smp_sma', date, s.day_start, s.day_end, s.slot_minutes, s.pause_minutes ?? 0,
+    smpBreakOn(date) ? s.break_start : null, smpBreakOn(date) ? s.break_end : null,
+  ]);
+  const sd = [['sd', s.event_date, s.sd_day_start, s.sd_day_end, s.sd_slot_minutes, s.sd_pause_minutes ?? 0, s.sd_break_start, s.sd_break_end]];
+  // One statement, so a failure can't leave half the days (and the empty-table check would then skip the rest).
+  const all = [...smp, ...sd];
+  await pool.query(
+    `INSERT INTO event_days (id, level, date, day_start, day_end, slot_minutes, pause_minutes, break_start, break_end) VALUES ${all.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
+    all.flatMap((row) => [randomUUID(), ...row]),
+  );
+  return all.length;
+}
 
 /** Creates/updates the tables. Returns how many migrations were applied. */
 export async function applySchema(pool: Pool): Promise<number> {

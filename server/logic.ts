@@ -17,8 +17,8 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { childKey, firstNameKey, normalizePhone } from '../src/lib/phone.ts';
 import { homeroomIds, homeroomOfOtherClass, parentClash } from '../src/lib/rules.ts';
-import { breakMinutes, slotMinuteList } from '../src/lib/time.ts';
-import type { Booking, BusySlot, PublicSlot, Settings, Teacher } from '../src/lib/types.ts';
+import { teacherMinutes, teacherSlots, type OwnSchedule } from '../src/lib/time.ts';
+import type { Booking, BusySlot, EventDay, Level, PublicSlot, Settings, Teacher } from '../src/lib/types.ts';
 import { duplicateKey, exec, one, parentLockName, rows, tx, type Conn, type Pool, type Row } from './db.ts';
 
 export class ApiError extends Error {
@@ -78,12 +78,11 @@ function phoneOrFail(p: unknown): string {
 // Row mapping
 // ---------------------------------------------------------------------------
 
-type SettingsRow = Row & {
-  event_date: string; day_start: string; day_end: string; slot_minutes: number; booking_open: number; sd_booking_open: number;
-  sd_day_start: string; sd_day_end: string; sd_slot_minutes: number;
-  break_start: string | null; break_end: string | null; sd_break_start: string | null; sd_break_end: string | null;
-  pause_minutes: number; sd_pause_minutes: number; smp_second_date: string | null; break_days?: string | null;
-  slc_start: string | null; slc_minutes: number | null;
+/** The settings row (its old day columns are unused since event_days). */
+type SettingsRow = Row & { booking_open: number; sd_booking_open: number; slc_start: string | null; slc_minutes: number | null };
+type DayRow = Row & {
+  id: string; level: string; date: string; day_start: string; day_end: string; slot_minutes: number; pause_minutes: number;
+  break_start: string | null; break_end: string | null;
 };
 type TeacherRow = Row & {
   id: string; level: string; available: number; slot_count: number | null; day_start: string | null; slot_minutes: number | null;
@@ -95,26 +94,24 @@ type BookingRow = Row & {
   child_key: string | null; note: string | null; lang: string; created_by: string; created_at: string;
 };
 
-export const toSettings = (r: SettingsRow): Settings => ({
-  eventDate: r.event_date,
-  dayStart: hhmm(r.day_start)!,
-  dayEnd: hhmm(r.day_end)!,
-  slotMinutes: r.slot_minutes,
+const toDay = (d: DayRow): EventDay => ({
+  id: d.id,
+  level: d.level === 'sd' ? 'sd' : 'smp_sma',
+  date: d.date,
+  dayStart: hhmm(d.day_start)!,
+  dayEnd: hhmm(d.day_end)!,
+  slotMinutes: Number(d.slot_minutes),
+  pauseMinutes: Number(d.pause_minutes ?? 0),
+  breakStart: hhmm(d.break_start),
+  breakEnd: hhmm(d.break_end),
+});
+
+export const toSettings = (r: SettingsRow, days: DayRow[]): Settings => ({
   bookingOpen: Boolean(r.booking_open),
   sdBookingOpen: Boolean(r.sd_booking_open),
-  sdDayStart: hhmm(r.sd_day_start)!,
-  sdDayEnd: hhmm(r.sd_day_end)!,
-  sdSlotMinutes: r.sd_slot_minutes,
-  breakStart: hhmm(r.break_start),
-  breakEnd: hhmm(r.break_end),
-  breakDays: r.break_days === 'event' || r.break_days === 'second' ? r.break_days : 'both',
-  sdBreakStart: hhmm(r.sd_break_start),
-  sdBreakEnd: hhmm(r.sd_break_end),
-  pauseMinutes: Number(r.pause_minutes ?? 0),
-  sdPauseMinutes: Number(r.sd_pause_minutes ?? 0),
-  smpSecondDate: r.smp_second_date || null,
   slcStart: hhmm(r.slc_start),
   slcMinutes: r.slc_minutes == null ? null : Number(r.slc_minutes),
+  days: days.map(toDay).sort((a, b) => a.date.localeCompare(b.date) || a.level.localeCompare(b.level)),
 });
 
 export const toTeacher = (r: Row): Teacher => ({
@@ -157,39 +154,24 @@ const toBooking = (b: BookingRow): Booking => ({
 
 type Grid = { level: string; slot_count: number | null; day_start: string | null; slot_minutes: number | null; homeroom_class: string | null };
 
-/** SMP–SMA homeroom teachers (Student Led Conference): their own start and length, when set. */
-const slcOf = (s: SettingsRow, t: Grid) =>
-  t.level === 'smp_sma' && t.homeroom_class && s.slc_start && s.slc_minutes ? { start: s.slc_start, minutes: Number(s.slc_minutes) } : null;
-
-/** A teacher's slot length: their own, else their level's. */
-const teacherMinutes = (s: SettingsRow, t: Grid) => t.slot_minutes ?? slcOf(s, t)?.minutes ?? (t.level === 'sd' ? s.sd_slot_minutes : s.slot_minutes);
+const ownOf = (t: Grid): OwnSchedule => ({
+  level: t.level === 'sd' ? 'sd' : 'smp_sma',
+  slotCount: t.slot_count ?? null,
+  dayStart: hhmm(t.day_start),
+  slotMinutes: t.slot_minutes ?? null,
+  homeroomClass: t.homeroom_class,
+});
 
 /**
- * Is this the start of one of this teacher's slots on the event day? The
- * level gives the day (start, end, slot length); a teacher can override the
- * first slot, the length and the number of slots (null = until the level's end).
- * Nothing starts in (or runs into) the level's break; the level's transition
- * pause follows each slot. Same helper as the browser.
+ * Is this the start of one of this teacher's slots, on one of their level's
+ * days? Each day gives its own start, end, slot length, break and pause; a
+ * teacher can override the first slot, the length and the number of slots.
+ * Same helpers as the browser (src/lib/time.ts), so both always agree.
  */
-export function teacherSlotOk(s: SettingsRow, t: Grid, slotMs: number): boolean {
-  const local = new Date(slotMs + TZ_OFFSET_MS).toISOString(); // 'YYYY-MM-DDTHH:MM:SS.mmmZ' in WIB
-  // SD runs on the event date; SMP–SMA also on its second day (same times).
-  const days = t.level === 'sd' || !s.smp_second_date ? [s.event_date] : [s.event_date, s.smp_second_date];
-  if (!days.includes(local.slice(0, 10)) || local.slice(17, 23) !== '00.000') return false;
-  const tMin = Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
-  const sd = t.level === 'sd';
-  const dStart = minutes(t.day_start ?? slcOf(s, t)?.start ?? (sd ? s.sd_day_start : s.day_start));
-  const dEnd = minutes(sd ? s.sd_day_end : s.day_end);
-  const len = teacherMinutes(s, t);
-  // SMP–SMA's break can be on one of its two days only (break_days).
-  const day = local.slice(0, 10);
-  const smpBreakToday = !s.smp_second_date || !s.break_days || s.break_days === 'both' || day === (s.break_days === 'second' ? s.smp_second_date : s.event_date);
-  const brk = sd || smpBreakToday ? breakMinutes(
-    sd ? { breakStart: hhmm(s.sd_break_start), breakEnd: hhmm(s.sd_break_end) } : { breakStart: hhmm(s.break_start), breakEnd: hhmm(s.break_end) },
-  ) : null;
-  const gap = Number((sd ? s.sd_pause_minutes : s.pause_minutes) ?? 0);
-  return slotMinuteList(dStart, len, dEnd, t.slot_count, brk, gap).includes(tMin);
-}
+export const teacherSlotOk = (s: Settings, t: Grid, slotMs: number): boolean => teacherSlots(s, ownOf(t)).includes(slotMs);
+
+/** A teacher's slot length on the day of `slotMs` (days can differ). */
+const minutesAt = (s: Settings, t: Grid, slotMs: number) => teacherMinutes(s, ownOf(t), slotMs);
 
 /** SD: '1'…'6'; SMP–SMA: '7A'…'12Z'. */
 const classFitsLevel = (cls: string | null, level: string) =>
@@ -216,8 +198,11 @@ export type BookArgs = {
 };
 
 export function createBackend(pool: Pool, database: string, clock: () => number = Date.now) {
-  const settingsRow = async (c: Pool | Conn, lock = '') =>
-    (await one<SettingsRow>(c, `SELECT * FROM settings WHERE id = 1 ${lock}`))!;
+  /** Settings with every level's days. `lock` on the settings row: it guards the days too (every writer locks it first). */
+  const loadSettings = async (c: Pool | Conn, lock = '') => {
+    const r = (await one<SettingsRow>(c, `SELECT * FROM settings WHERE id = 1 ${lock}`))!;
+    return toSettings(r, await rows<DayRow>(c, 'SELECT * FROM event_days'));
+  };
 
   async function requireSession(token: unknown, role: 'admin' | 'teacher') {
     const s = await one<{ token: string; teacher_id: string | null }>(
@@ -276,7 +261,7 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
    * Fails PARENT_BUSY on an overlap (any level) and, when `walkGap` (parents),
    * PARENT_TOO_CLOSE for SMP–SMA back to back. (Caller holds the phone's lock.)
    */
-  async function checkParentClash(c: Conn, s: SettingsRow, phone: string, slotMs: number, len: number, level: string, teacherId: string, exclude: string | null, walkGap: boolean) {
+  async function checkParentClash(c: Conn, s: Settings, phone: string, slotMs: number, len: number, level: string, teacherId: string, exclude: string | null, walkGap: boolean) {
     const mine = await rows<BookingRow & Grid>(
       c,
       `SELECT b.id, b.teacher_id, b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes, t.homeroom_class
@@ -286,7 +271,7 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
     );
     const held = mine
       .filter((b) => b.id !== exclude)
-      .map((b) => ({ start: fromSqlTime(b.slot_start), minutes: teacherMinutes(s, b), level: b.level === 'sd' ? ('sd' as const) : ('smp_sma' as const), teacherId: b.teacher_id }));
+      .map((b) => ({ start: fromSqlTime(b.slot_start), minutes: minutesAt(s, b, fromSqlTime(b.slot_start)), level: b.level === 'sd' ? ('sd' as const) : ('smp_sma' as const), teacherId: b.teacher_id }));
     const clash = parentClash(slotMs, len, level === 'sd' ? 'sd' : 'smp_sma', teacherId, held, walkGap);
     if (clash === 'busy') fail('PARENT_BUSY');
     if (clash === 'tooClose') fail('PARENT_TOO_CLOSE');
@@ -341,15 +326,15 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
 
     const run = async (c: Conn) => {
       // Shared locks: settings and the teacher can't change under this booking.
-      const s = await settingsRow(c, 'LOCK IN SHARE MODE');
+      const s = await loadSettings(c, 'LOCK IN SHARE MODE');
       const t = await one<TeacherRow>(c, 'SELECT * FROM teachers WHERE id = ? LOCK IN SHARE MODE', [teacherId]);
       if (!t || !t.available) fail('TEACHER_UNAVAILABLE');
       // Each level has its own booking switch.
-      if (checkOpen && !(t!.level === 'sd' ? s.sd_booking_open : s.booking_open)) fail('BOOKING_CLOSED');
+      if (checkOpen && !(t!.level === 'sd' ? s.sdBookingOpen : s.bookingOpen)) fail('BOOKING_CLOSED');
       // An SD child books SD classes only, an SMP–SMA child SMP–SMA teachers only.
       if (!classFitsLevel(childClass, t!.level)) fail('INVALID_INPUT');
       if (!teacherSlotOk(s, t!, slotMs)) fail('INVALID_SLOT');
-      if (phone) await checkParentClash(c, s, phone, slotMs, teacherMinutes(s, t!), t!.level, teacherId, null, createdBy === 'parent');
+      if (phone) await checkParentClash(c, s, phone, slotMs, minutesAt(s, t!, slotMs), t!.level, teacherId, null, createdBy === 'parent');
       if (createdBy === 'parent' && phone && t!.level === 'smp_sma') {
         // Homeroom teachers only see their own class's parents (Student Led Conference).
         if (homeroomOfOtherClass({ level: 'smp_sma', homeroomClass: t!.homeroom_class }, childClass)) fail('HOMEROOM_OTHER_CLASS');
@@ -403,7 +388,7 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
   return {
     // ----------------------------------------------------------- public data
     async getSettings(): Promise<Settings> {
-      return toSettings(await settingsRow(pool));
+      return loadSettings(pool);
     },
 
     async getTeachers(): Promise<Teacher[]> {
@@ -447,8 +432,8 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
     // ----------------------------------------------------------- parents
     /** Book a slot. Of two simultaneous calls for the same teacher and time, exactly one succeeds. */
     async book(a: BookArgs) {
-      const s = await settingsRow(pool);
-      if (!s.booking_open && !s.sd_booking_open) fail('BOOKING_CLOSED'); // per level: checked in insertBooking
+      const s = await loadSettings(pool);
+      if (!s.bookingOpen && !s.sdBookingOpen) fail('BOOKING_CLOSED'); // per level: checked in insertBooking
       if (parseSlot(a.slotStart) <= clock()) fail('SLOT_PASSED');
       return insertBooking(a, 'parent', true);
     },
@@ -601,12 +586,12 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       await tx(
         pool,
         async (c) => {
-          const s = await settingsRow(c, 'LOCK IN SHARE MODE');
+          const s = await loadSettings(c, 'LOCK IN SHARE MODE');
           const b = (await one<BookingRow>(c, 'SELECT * FROM bookings WHERE id = ? FOR UPDATE', [id])) ?? fail('NOT_FOUND');
           const t = (await one<TeacherRow>(c, 'SELECT * FROM teachers WHERE id = ? LOCK IN SHARE MODE', [tId])) ?? fail('NOT_FOUND');
           if (!teacherSlotOk(s, t, slotMs)) fail('INVALID_SLOT');
           if (b.kind === 'booking' && !classFitsLevel(b.child_class, t.level)) fail('INVALID_INPUT');
-          if (b.kind === 'booking' && b.phone) await checkParentClash(c, s, b.phone, slotMs, teacherMinutes(s, t), t.level, tId, b.id, false);
+          if (b.kind === 'booking' && b.phone) await checkParentClash(c, s, b.phone, slotMs, minutesAt(s, t, slotMs), t.level, tId, b.id, false);
           try {
             await c.query('UPDATE bookings SET teacher_id = ?, slot_start = ? WHERE id = ?', [tId, sqlTime(slotMs), id]);
           } catch (e) {
@@ -638,7 +623,7 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       const tId = str(teacherId);
       const slotMs = parseSlot(slotStart);
       await tx(pool, async (c) => {
-        const s = await settingsRow(c, 'LOCK IN SHARE MODE');
+        const s = await loadSettings(c, 'LOCK IN SHARE MODE');
         const t = await one<TeacherRow>(c, 'SELECT * FROM teachers WHERE id = ? LOCK IN SHARE MODE', [tId]);
         if (!t || !teacherSlotOk(s, t, slotMs)) fail('INVALID_SLOT');
         try {
@@ -700,7 +685,7 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
           await c.query('INSERT INTO teachers SET ?', [{ ...values, id: newId, sort_order: order, created_at: sqlTime(clock()) }]);
           return newId;
         }
-        const s = await settingsRow(c, 'LOCK IN SHARE MODE');
+        const s = await loadSettings(c, 'LOCK IN SHARE MODE');
         const found = await one(c, 'SELECT id FROM teachers WHERE id = ? FOR UPDATE', [id]);
         if (!found) fail('NOT_FOUND');
         await c.query('UPDATE teachers SET ? WHERE id = ?', [sortOrder === null ? values : { ...values, sort_order: sortOrder }, id]);
@@ -734,70 +719,81 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
     },
 
     /**
-     * Save event settings. If the date changes, bookings move with it.
-     * Refuses (SCHEDULE_CONFLICT, nothing saved) if bookings wouldn't fit.
+     * Save one level from Event settings: its booking switch, its days (each
+     * with its own times) and, for SMP–SMA, the Student Led Conference times.
+     * A day whose date changes takes that level's bookings with it. Refuses
+     * (SCHEDULE_CONFLICT, nothing saved) if any booking of the level wouldn't fit.
      */
-    async adminSaveSettings(token: unknown, n: Settings) {
+    async adminSaveLevel(token: unknown, levelArg: unknown, input: unknown) {
       await requireSession(token, 'admin');
-      const x = (n ?? {}) as Record<string, unknown>;
-      const times = [x.dayStart, x.dayEnd, x.sdDayStart, x.sdDayEnd].map(str);
-      const okDate = DATE_RE.test(str(x.eventDate)) && !Number.isNaN(Date.parse(str(x.eventDate) + 'T00:00:00Z'));
+      if (levelArg !== 'sd' && levelArg !== 'smp_sma') fail('INVALID_INPUT');
+      const level = levelArg as Level;
+      const x = (input ?? {}) as Record<string, unknown>;
       const len = (v: unknown) => Number.isInteger(v) && (v as number) >= 5 && (v as number) <= 60;
       const pause = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 30;
-      if (
-        !okDate || !times.every((t) => TIME_RE.test(t)) ||
-        minutes(times[0]) >= minutes(times[1]) || minutes(times[2]) >= minutes(times[3]) ||
-        !len(x.slotMinutes) || !len(x.sdSlotMinutes) ||
-        !pause(x.pauseMinutes) || !pause(x.sdPauseMinutes)
-      ) fail('INVALID_INPUT');
-      // Each level's break: both empty (no break), or start < end, on 5-minute steps.
-      const breakPair = (a: unknown, b: unknown) => {
-        const brk = [a, b].map((v) => trimOrNull(v));
-        if (brk[0] || brk[1]) {
-          if (!brk.every((t) => t && TIME_RE.test(t) && minutes(t) % 5 === 0) || minutes(brk[0]!) >= minutes(brk[1]!)) fail('INVALID_INPUT');
-        }
-        return brk;
-      };
-      const brk = breakPair(x.breakStart, x.breakEnd);
-      const sdBrk = breakPair(x.sdBreakStart, x.sdBreakEnd);
-      const breakDays = x.breakDays === undefined || x.breakDays === null ? 'both' : x.breakDays;
-      if (breakDays !== 'both' && breakDays !== 'event' && breakDays !== 'second') fail('INVALID_INPUT');
-      // SMP–SMA's second day: empty, or a real date other than the event date.
-      const second = trimOrNull(x.smpSecondDate);
-      if (second && (!DATE_RE.test(second) || Number.isNaN(Date.parse(second + 'T00:00:00Z')) || second === str(x.eventDate))) fail('INVALID_INPUT');
-      // Student Led Conference times: both empty (homeroom teachers like the others), or a start on 5 minutes + 5–60 min.
+      const time = (v: unknown) => TIME_RE.test(str(v)) && minutes(str(v)) % 5 === 0;
+      const realDate = (v: unknown) => DATE_RE.test(str(v)) && !Number.isNaN(Date.parse(str(v) + 'T00:00:00Z')) && new Date(str(v) + 'T00:00:00Z').toISOString().startsWith(str(v));
+      if (typeof x.bookingOpen !== 'boolean' || !Array.isArray(x.days) || x.days.length < 1 || x.days.length > 14) fail('INVALID_INPUT');
+      const days = (x.days as Record<string, unknown>[]).map((d) => {
+        const brk = [trimOrNull(d?.breakStart), trimOrNull(d?.breakEnd)];
+        if (
+          !d || !realDate(d.date) || !time(d.dayStart) || !time(d.dayEnd) || minutes(str(d.dayStart)) >= minutes(str(d.dayEnd)) ||
+          !len(d.slotMinutes) || !pause(d.pauseMinutes)
+        ) fail('INVALID_INPUT');
+        // A break: both empty (none), or start < end, on 5-minute steps.
+        if ((brk[0] || brk[1]) && (!time(brk[0]) || !time(brk[1]) || minutes(brk[0]!) >= minutes(brk[1]!))) fail('INVALID_INPUT');
+        return {
+          id: trimOrNull(d.id), date: str(d.date), dayStart: str(d.dayStart), dayEnd: str(d.dayEnd),
+          slotMinutes: d.slotMinutes as number, pauseMinutes: d.pauseMinutes as number, breakStart: brk[0], breakEnd: brk[1],
+        };
+      });
+      if (new Set(days.map((d) => d.date)).size !== days.length) fail('INVALID_INPUT'); // one day per date
+      // Student Led Conference times (SMP–SMA): both empty, or a start on 5 minutes + 5–60 min.
       const slcStart = trimOrNull(x.slcStart);
       const slcMin = x.slcMinutes === null || x.slcMinutes === undefined ? null : x.slcMinutes;
-      if ((slcStart === null) !== (slcMin === null)) fail('INVALID_INPUT');
-      if (slcStart !== null && (!TIME_RE.test(slcStart) || minutes(slcStart) % 5 !== 0 || !len(slcMin))) fail('INVALID_INPUT');
+      if (level === 'smp_sma') {
+        if ((slcStart === null) !== (slcMin === null)) fail('INVALID_INPUT');
+        if (slcStart !== null && (!time(slcStart) || !len(slcMin))) fail('INVALID_INPUT');
+      }
       await tx(pool, async (c) => {
-        const old = await settingsRow(c, 'FOR UPDATE');
-        // Bookings move with their day: old event date → new, old second day → new second day.
-        // Parked 100 years ahead first, so swapping the two days can't trip the unique keys.
+        await one(c, 'SELECT id FROM settings WHERE id = 1 FOR UPDATE'); // bookings hold it shared: no booking in between
+        const old = await rows<DayRow>(c, 'SELECT * FROM event_days WHERE level = ?', [level]);
+        const oldById = new Map(old.map((d) => [d.id, d]));
+        // Bookings move with their day (this level's teachers only: SD and SMP–SMA can share a date).
+        // Parked 100 years ahead first, so swapping two days can't trip the unique keys.
         const PARK = 36500;
-        const moves: [string, string][] = [[old.event_date, str(x.eventDate)]];
-        if (old.smp_second_date && second) moves.push([old.smp_second_date, second]);
-        const moving = moves.filter(([a, b]) => a !== b);
-        for (const [from, to] of moving) {
-          const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+        const moving = days.filter((d) => d.id && oldById.has(d.id) && oldById.get(d.id)!.date !== d.date);
+        for (const d of moving) {
+          const from = oldById.get(d.id!)!.date;
+          const shift = Math.round((Date.parse(d.date) - Date.parse(from)) / 86_400_000);
           const start = Date.parse(from + 'T00:00:00+07:00');
-          await c.query('UPDATE bookings SET slot_start = slot_start + INTERVAL ? DAY WHERE slot_start >= ? AND slot_start < ?', [
-            days + PARK, sqlTime(start), sqlTime(start + 86_400_000),
-          ]);
+          await c.query(
+            `UPDATE bookings b JOIN teachers t ON t.id = b.teacher_id SET b.slot_start = b.slot_start + INTERVAL ? DAY
+              WHERE t.level = ? AND b.slot_start >= ? AND b.slot_start < ?`,
+            [shift + PARK, level, sqlTime(start), sqlTime(start + 86_400_000)],
+          );
         }
         if (moving.length) await c.query('UPDATE bookings SET slot_start = slot_start - INTERVAL ? DAY WHERE slot_start >= ?', [PARK, sqlTime(Date.parse('2090-01-01T00:00:00Z'))]);
-        await c.query(
-          `UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?, sd_booking_open = ?,
-             sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?,
-             sd_break_start = ?, sd_break_end = ?, break_days = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, slc_start = ?, slc_minutes = ?, updated_at = ? WHERE id = 1`,
-          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, (x.sdBookingOpen ?? x.bookingOpen) ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], breakDays, x.pauseMinutes, x.sdPauseMinutes, second, slcStart, slcMin, sqlTime(clock())],
-        );
-        const s = await settingsRow(c);
-        const all = await rows<BookingRow & Grid>(
+        // Replace the level's days (same ids where they were given).
+        await c.query('DELETE FROM event_days WHERE level = ?', [level]);
+        for (const d of days) {
+          await c.query(
+            `INSERT INTO event_days (id, level, date, day_start, day_end, slot_minutes, pause_minutes, break_start, break_end) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [d.id && oldById.has(d.id) ? d.id : randomUUID(), level, d.date, d.dayStart, d.dayEnd, d.slotMinutes, d.pauseMinutes, d.breakStart, d.breakEnd],
+          );
+        }
+        if (level === 'sd') await c.query('UPDATE settings SET sd_booking_open = ?, updated_at = ? WHERE id = 1', [x.bookingOpen ? 1 : 0, sqlTime(clock())]);
+        else
+          await c.query('UPDATE settings SET booking_open = ?, slc_start = ?, slc_minutes = ?, updated_at = ? WHERE id = 1', [
+            x.bookingOpen ? 1 : 0, slcStart, slcMin, sqlTime(clock()),
+          ]);
+        const s = await loadSettings(c);
+        const mine = await rows<BookingRow & Grid>(
           c,
-          'SELECT b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes, t.homeroom_class FROM bookings b JOIN teachers t ON t.id = b.teacher_id',
+          'SELECT b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes, t.homeroom_class FROM bookings b JOIN teachers t ON t.id = b.teacher_id WHERE t.level = ?',
+          [level],
         );
-        if (all.some((b) => !teacherSlotOk(s, b, fromSqlTime(b.slot_start)))) fail('SCHEDULE_CONFLICT'); // rolls back everything
+        if (mine.some((b) => !teacherSlotOk(s, b, fromSqlTime(b.slot_start)))) fail('SCHEDULE_CONFLICT'); // rolls back everything
       });
       await bump(pool, 'settings', 'slots');
     },

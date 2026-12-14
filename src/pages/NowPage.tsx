@@ -9,8 +9,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Backpack, CalendarDays, ChevronRight, Clock, Coffee, Link2, MapPin, School } from 'lucide-react';
 import QRCode from 'qrcode';
-import { Header, SchoolLogo } from '../components/Header';
-import { Card, Skeleton, StatusPill, TONES, TONE_EDGE, cx, toneFor } from '../components/ui';
+import { Header } from '../components/Header';
+import { Card, Skeleton, StatusPill, cx } from '../components/ui';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useLive, useNow } from '../lib/live';
@@ -161,7 +161,7 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
   // TV: QR code to the booking site, next to its address (same link as the QR poster).
   const [qr, setQr] = useState('');
   useEffect(() => {
-    QRCode.toString(`https://${SITE}/`, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#12233c', light: '#ffffff' } }).then(setQr);
+    QRCode.toString(`https://${SITE}/`, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#ffffff', light: '#0000' } }).then(setQr);
   }, []);
   const perPage = tv ? grid.cols * grid.rows : 999;
 
@@ -216,28 +216,26 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
           <div aria-hidden className="absolute -top-[40%] left-[38%] aspect-square h-[180%] rounded-full bg-hero-circle" />
           <div className={cx('relative flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-[1.5vw]', tv && 'min-w-0 flex-1')}>
             {tv && (
-              <span className="rounded-[clamp(12px,2vh,22px)] bg-surface px-[clamp(12px,1.6vw,28px)] py-[clamp(8px,1.4vh,20px)]">
-                <SchoolLogo className="h-[clamp(30px,5vh,72px)]" />
-              </span>
+              <img src="/pribadi-white.png" alt="SD-SMP-SMA Pribadi Depok" width={317} height={86} className="h-[clamp(36px,6vh,84px)] w-auto shrink-0" />
             )}
             <div>
-              <p className="text-[clamp(13px,1.8vh,24px)] font-extrabold tracking-wide text-highlight uppercase">{t(sd ? 'lvl_sd' : 'lvl_smp')}</p>
+              <p className="text-[clamp(13px,1.8vh,24px)] font-extrabold tracking-wide text-on-primary uppercase">{t(sd ? 'lvl_sd' : 'lvl_smp')}</p>
               <h1 className="text-[clamp(24px,4.2vh,56px)] leading-tight font-extrabold text-on-primary">{t('now_hello')}</h1>
-              <p className="text-[clamp(14px,2vh,26px)] text-on-hero-soft">{t('now_lead')}</p>
+              <p className="text-[clamp(14px,2vh,26px)] text-on-primary">{t('now_lead')}</p>
             </div>
           </div>
           {/* TV: the site address, so parents can open it on their phone. */}
           {tv && (
-            <div className="relative hidden shrink-0 items-center gap-[1vw] rounded-[clamp(14px,2vh,24px)] bg-surface p-[1vh] pr-[1.4vw] xl:flex">
+            <div className="relative hidden shrink-0 items-center gap-[1vw] xl:flex">
               {qr && (
                 <div
-                  className="aspect-square h-[clamp(72px,11vh,150px)] shrink-0 rounded-md bg-surface p-[0.5vh] [&_svg]:size-full"
+                  className="aspect-square h-[clamp(72px,11vh,150px)] shrink-0 [&_svg]:size-full"
                   role="img"
                   aria-label={`QR: https://${SITE}/`}
                   dangerouslySetInnerHTML={{ __html: qr }}
                 />
               )}
-              <p className="flex items-center gap-[0.3em] text-[clamp(13px,1.8vh,24px)] leading-none font-extrabold text-action-strong">
+              <p className="flex items-center gap-[0.3em] text-[clamp(13px,1.8vh,24px)] leading-none font-extrabold text-on-primary">
                 <Link2 className="size-[1em] shrink-0" aria-hidden />
                 {SITE}
               </p>
@@ -298,7 +296,7 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
               // TV: the card is a size container and everything inside is sized from the card itself
               // (cqh/cqw), so it always fits, whatever screen or player app shows the page.
               <li key={booking.id} className="min-h-0" style={tv ? { containerType: 'size' } : undefined}>
-                <Card className={cx('flex h-full flex-col overflow-hidden border-t-[6px] shadow-card', TONE_EDGE[toneFor(teacher.name)], tv ? 'px-[min(5cqh,6cqw)] py-[5cqh]' : 'p-5')}>
+                <Card className={cx('flex h-full flex-col overflow-hidden shadow-card', tv ? 'px-[min(5cqh,6cqw)] py-[5cqh]' : 'p-5')}>
                   <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                     <span className={cx('leading-tight font-extrabold whitespace-nowrap text-action-strong tabular-nums', tv ? 'text-[min(7cqh,8cqw)]' : 'text-lg')}>
                       {fmtRange(booking.slotStart, minutes)}
@@ -315,7 +313,7 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
                   >
                     {teacher.name}
                   </p>
-                  <p className={cx('flex min-w-0 shrink-0 items-center gap-[0.3em] self-start rounded-[0.5em] px-[0.5em] py-[0.25em] leading-tight font-extrabold', TONES[toneFor(teacher.name)], tv ? 'mt-[1.5cqh] max-w-full text-[min(6.5cqh,7cqw)]' : 'mt-2 text-lg')}>
+                  <p className={cx('flex min-w-0 shrink-0 items-center gap-[0.3em] self-start rounded-[0.5em] px-[0.5em] py-[0.25em] leading-tight font-extrabold bg-surface-muted text-foreground', tv ? 'mt-[1.5cqh] max-w-full text-[min(6.5cqh,7cqw)]' : 'mt-2 text-lg')}>
                     <MapPin className="size-[0.9em] shrink-0" aria-hidden />
                     <span className="truncate">{teacher.room ?? t('roomTbc')}</span>
                   </p>
@@ -327,7 +325,7 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
                       </p>
                     </div>
                     {!sd && (
-                      <p className={cx('rounded-[0.4em] bg-tone-violet px-[0.4em] py-[0.2em] leading-none font-extrabold text-on-tone-violet', tv ? 'text-[min(5.5cqh,6cqw)]' : 'text-base')}>{classLabel(booking.childClass, t)}</p>
+                      <p className={cx('rounded-[0.4em] bg-surface-muted px-[0.4em] py-[0.2em] leading-none font-extrabold text-foreground', tv ? 'text-[min(5.5cqh,6cqw)]' : 'text-base')}>{classLabel(booking.childClass, t)}</p>
                     )}
                   </div>
                   <p className={cx('shrink-0 truncate leading-snug text-muted-foreground', tv ? 'mt-[1.5cqh] text-[min(4.2cqh,4.4cqw)]' : 'mt-3 text-sm')}>

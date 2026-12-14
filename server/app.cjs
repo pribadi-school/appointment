@@ -19675,7 +19675,8 @@ var MIGRATIONS = [
 		if (await one(pool, "SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'settings' AND COLUMN_NAME = 'sd_booking_open'")) return;
 		await pool.query("ALTER TABLE settings ADD COLUMN sd_booking_open TINYINT(1) NOT NULL DEFAULT 1");
 		await pool.query("UPDATE settings SET sd_booking_open = booking_open");
-	}]
+	}],
+	[addColumn("settings", "break_days", "VARCHAR(8) NOT NULL DEFAULT 'both'")]
 ];
 /** Creates/updates the tables. Returns how many migrations were applied. */
 async function applySchema(pool) {
@@ -19932,6 +19933,7 @@ var toSettings = (r) => ({
 	sdSlotMinutes: r.sd_slot_minutes,
 	breakStart: hhmm(r.break_start),
 	breakEnd: hhmm(r.break_end),
+	breakDays: r.break_days === "event" || r.break_days === "second" ? r.break_days : "both",
 	sdBreakStart: hhmm(r.sd_break_start),
 	sdBreakEnd: hhmm(r.sd_break_end),
 	pauseMinutes: Number(r.pause_minutes ?? 0),
@@ -19994,13 +19996,15 @@ function teacherSlotOk(s, t, slotMs) {
 	const dStart = minutes(t.day_start ?? slcOf(s, t)?.start ?? (sd ? s.sd_day_start : s.day_start));
 	const dEnd = minutes(sd ? s.sd_day_end : s.day_end);
 	const len = teacherMinutes(s, t);
-	const brk = breakMinutes(sd ? {
+	const day = local.slice(0, 10);
+	const smpBreakToday = !s.smp_second_date || !s.break_days || s.break_days === "both" || day === (s.break_days === "second" ? s.smp_second_date : s.event_date);
+	const brk = sd || smpBreakToday ? breakMinutes(sd ? {
 		breakStart: hhmm(s.sd_break_start),
 		breakEnd: hhmm(s.sd_break_end)
 	} : {
 		breakStart: hhmm(s.break_start),
 		breakEnd: hhmm(s.break_end)
-	});
+	}) : null;
 	const gap = Number((sd ? s.sd_pause_minutes : s.pause_minutes) ?? 0);
 	return slotMinuteList(dStart, len, dEnd, t.slot_count, brk, gap).includes(tMin);
 }
@@ -20510,6 +20514,8 @@ function createBackend(pool, database, clock = Date.now) {
 			};
 			const brk = breakPair(x.breakStart, x.breakEnd);
 			const sdBrk = breakPair(x.sdBreakStart, x.sdBreakEnd);
+			const breakDays = x.breakDays === void 0 || x.breakDays === null ? "both" : x.breakDays;
+			if (breakDays !== "both" && breakDays !== "event" && breakDays !== "second") fail("INVALID_INPUT");
 			const second = trimOrNull(x.smpSecondDate);
 			if (second && (!DATE_RE.test(second) || Number.isNaN(Date.parse(second + "T00:00:00Z")) || second === str(x.eventDate))) fail("INVALID_INPUT");
 			const slcStart = trimOrNull(x.slcStart);
@@ -20534,7 +20540,7 @@ function createBackend(pool, database, clock = Date.now) {
 				if (moving.length) await c.query("UPDATE bookings SET slot_start = slot_start - INTERVAL ? DAY WHERE slot_start >= ?", [PARK, sqlTime(Date.parse("2090-01-01T00:00:00Z"))]);
 				await c.query(`UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?, sd_booking_open = ?,
              sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?,
-             sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, slc_start = ?, slc_minutes = ?, updated_at = ? WHERE id = 1`, [
+             sd_break_start = ?, sd_break_end = ?, break_days = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, slc_start = ?, slc_minutes = ?, updated_at = ? WHERE id = 1`, [
 					x.eventDate,
 					times[0],
 					times[1],
@@ -20548,6 +20554,7 @@ function createBackend(pool, database, clock = Date.now) {
 					brk[1],
 					sdBrk[0],
 					sdBrk[1],
+					breakDays,
 					x.pauseMinutes,
 					x.sdPauseMinutes,
 					second,

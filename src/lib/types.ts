@@ -5,30 +5,33 @@ export type Lang = 'en' | 'id';
 /** 'sd' = primary school (grades 1–6), 'smp_sma' = junior/senior high (7–12). */
 export type Level = 'sd' | 'smp_sma';
 
-/** SMP–SMA's break days: both, only the event date, or only the second day. */
-export type BreakDays = 'both' | 'event' | 'second';
+/** One event day of one level, with its own times. A level has one or more days. */
+export type EventDay = {
+  id: string;
+  level: Level;
+  date: string; // "2026-12-19" (Asia/Jakarta calendar date); one day per level per date
+  dayStart: string; // "08:30" first slot
+  dayEnd: string; // "12:30" last slot ends by
+  slotMinutes: number; // 5–60
+  pauseMinutes: number; // 0–30: transition pause after every slot
+  breakStart: string | null; // "10:00", or null = no break
+  breakEnd: string | null; // "10:15"
+};
 
+/** Public event settings: per-level switches and SLC times, plus every level's days. */
 export type Settings = {
-  eventDate: string; // "2026-10-17" (Asia/Jakarta calendar date)
-  dayStart: string; // "08:30"  — SMP–SMA
-  dayEnd: string; // "12:30"
-  slotMinutes: number; // 10
   bookingOpen: boolean; // SMP–SMA parents can book online
   sdBookingOpen: boolean; // SD parents can book online
-  sdDayStart: string; // "08:00" — SD has its own day
-  sdDayEnd: string; // "12:00"
-  sdSlotMinutes: number; // 15
-  breakStart: string | null; // "10:00" — SMP–SMA break, or null
-  breakEnd: string | null; // "10:15"
-  breakDays: BreakDays; // which SMP–SMA day(s) have the break (with only one day: that day)
-  sdBreakStart: string | null; // "09:30" — SD has its own break, or null
-  sdBreakEnd: string | null; // "09:45"
-  pauseMinutes: number; // 0–30: SMP–SMA transition pause between slots
-  sdPauseMinutes: number; // 0–30: SD's
-  smpSecondDate: string | null; // "2026-12-18" — SMP–SMA also runs on this day (SD: eventDate only), or null
   slcStart: string | null; // "08:00" — SMP–SMA homeroom teachers (Student Led Conference) start here…
   slcMinutes: number | null; // 15 — …with slots this long; null = same as the other SMP–SMA teachers
+  days: EventDay[];
 };
+
+/** A day as the admin sends it (new days have no id yet). */
+export type DayInput = Omit<EventDay, 'id' | 'level'> & { id?: string };
+
+/** Everything saved for one level from Event settings. SLC times: SMP–SMA only. */
+export type LevelInput = { bookingOpen: boolean; days: DayInput[]; slcStart?: string | null; slcMinutes?: number | null };
 
 export type Teacher = {
   id: string;

@@ -29,5 +29,5 @@ export const KEYS = {
   /** Old phone-only teacher notes (uploaded to the server once, then removed). */
   teacherNotes: 'ptc.teacherNotes',
   adminSession: 'ptc.adminSession',
-  demoDb: 'ptc.demo.v5', // v5: own slot counts (v4: SD rooms 'Grade N', v3: 17 Oct, v2: SD)
+  demoDb: 'ptc.demo.v6', // v6: event days per level; v5: own slot counts (v4: SD rooms 'Grade N', v3: 17 Oct, v2: SD)
 } as const;

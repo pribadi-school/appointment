@@ -520,6 +520,13 @@ describe('SMP–SMA: two days, walking time, homeroom first', () => {
       { level: 'sd', date: eventDate, dayStart: '08:00', dayEnd: '12:00', slotMinutes: 10, pauseMinutes: 5, breakStart: null, breakEnd: null },
       { level: 'smp_sma', date: eventDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, pauseMinutes: 0, breakStart: '10:00', breakEnd: '10:15' },
     ]);
+    // Pages opened before the update still read the old fields: same values as before.
+    const raw = (await (await fetch(`${db.url}/settings`)).json()).data;
+    expect(raw).toMatchObject({
+      eventDate, smpSecondDate: dayBefore(), dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, pauseMinutes: 0,
+      breakStart: '10:00', breakEnd: '10:15', breakDays: 'event',
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 10, sdPauseMinutes: 5, sdBreakStart: null, sdBreakEnd: null,
+    });
   });
 
   it('a parent needs a slot free between two SMP–SMA teachers; same teacher, SD or the admin need not', async () => {

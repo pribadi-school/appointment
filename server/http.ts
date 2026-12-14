@@ -13,7 +13,7 @@
  * full path or strips the application URL.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { ApiError, type BookArgs, type Backend } from './logic.ts';
+import { ApiError, legacySettings, type BookArgs, type Backend } from './logic.ts';
 
 type Args = Record<string, unknown>;
 type Handler = (b: Backend, a: Args) => Promise<unknown>;
@@ -22,7 +22,11 @@ const bookArgs = (a: Args) => a as unknown as BookArgs;
 
 /** Public reads. */
 const GETS: Record<string, (b: Backend) => Promise<unknown>> = {
-  settings: (b) => b.getSettings(),
+  // Old fields too, for pages opened before event days (see legacySettings).
+  settings: async (b) => {
+    const s = await b.getSettings();
+    return { ...legacySettings(s), ...s };
+  },
   teachers: (b) => b.getTeachers(),
   slots: (b) => b.getSlots(),
   'now-board': (b) => b.nowBoard(),

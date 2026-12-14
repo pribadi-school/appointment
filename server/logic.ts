@@ -114,6 +114,38 @@ export const toSettings = (r: SettingsRow, days: DayRow[]): Settings => ({
   days: days.map(toDay).sort((a, b) => a.date.localeCompare(b.date) || a.level.localeCompare(b.level)),
 });
 
+/**
+ * The settings fields of the app before event days (one SMP–SMA day plus an
+ * optional second, one SD day), worked out from the days. Only so a page opened
+ * before the update keeps working until it is reloaded; the app reads `days`.
+ */
+export function legacySettings(s: Settings) {
+  const smp = s.days.filter((d) => d.level === 'smp_sma');
+  const sd = s.days.filter((d) => d.level === 'sd');
+  const eventDate = (sd[0] ?? smp[0])?.date ?? '';
+  const main = smp.find((d) => d.date === eventDate) ?? smp[0];
+  const second = smp.find((d) => d !== main) ?? null;
+  const hasBreak = (d: EventDay | null | undefined) => Boolean(d?.breakStart && d?.breakEnd);
+  const withBreak = hasBreak(main) ? main : hasBreak(second) ? second : null;
+  return {
+    eventDate,
+    smpSecondDate: second?.date ?? null,
+    dayStart: main?.dayStart ?? '08:30',
+    dayEnd: main?.dayEnd ?? '12:30',
+    slotMinutes: main?.slotMinutes ?? 10,
+    pauseMinutes: main?.pauseMinutes ?? 0,
+    breakStart: withBreak?.breakStart ?? null,
+    breakEnd: withBreak?.breakEnd ?? null,
+    breakDays: !second || (hasBreak(main) && hasBreak(second)) ? 'both' : withBreak === second ? 'second' : 'event',
+    sdDayStart: sd[0]?.dayStart ?? '08:00',
+    sdDayEnd: sd[0]?.dayEnd ?? '12:00',
+    sdSlotMinutes: sd[0]?.slotMinutes ?? 15,
+    sdPauseMinutes: sd[0]?.pauseMinutes ?? 0,
+    sdBreakStart: sd[0]?.breakStart ?? null,
+    sdBreakEnd: sd[0]?.breakEnd ?? null,
+  };
+}
+
 export const toTeacher = (r: Row): Teacher => ({
   id: r.id as string,
   name: r.name as string,

@@ -3,15 +3,15 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Backpack, Coffee, GraduationCap, KeyRound, LogOut, Presentation, RotateCcw, ShieldAlert, Trash2, Users } from 'lucide-react';
 import { BottomSheet } from '../../components/BottomSheet';
 import { useToast } from '../../components/Toast';
-import { Button, Card, Field, FieldError, IconTile, Notice, SelectField, Switch } from '../../components/ui';
+import { Button, Card, Field, FieldError, IconTile, Notice, Segmented, SelectField, Switch } from '../../components/ui';
 import { api } from '../../lib/api';
 import type { MaintenanceAction } from '../../lib/api/api';
 import { resetDemo } from '../../lib/api/demoApi';
 import { useI18n, type MessageKey } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
-import { fmtDate, fmtRange, scheduleFor, slotStarts } from '../../lib/time';
+import { fmtDate, fmtDay, fmtRange, scheduleFor, slotStarts } from '../../lib/time';
 import { classLabel } from '../../lib/teachers';
-import { errorCode, type ErrorCode, type Level, type Settings, type Teacher } from '../../lib/types';
+import { errorCode, type BreakDays, type ErrorCode, type Level, type Settings, type Teacher } from '../../lib/types';
 import { OwnScheduleFields, OwnSchedulePreview, type Own } from './OwnSchedule';
 import { useAdmin } from './AdminPage';
 
@@ -98,7 +98,18 @@ function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: S
   const pauseKey = level === 'sd' ? 'sdPauseMinutes' : 'pauseMinutes';
   const brkKeys = level === 'sd' ? (['sdBreakStart', 'sdBreakEnd'] as const) : (['breakStart', 'breakEnd'] as const);
   const sch = scheduleFor(f, level);
-  const starts = sch.dayStart < sch.dayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) ? slotStarts({ ...sch, dates: undefined }) : []; // one day's slots
+  const starts = sch.dayStart < sch.dayEnd && /^\d{4}-\d{2}-\d{2}$/.test(f.eventDate) ? slotStarts({ ...sch, dates: undefined, breakDates: undefined }) : []; // one day's slots (with the break)
+  // SMP–SMA with two days: the break can be on one of them only.
+  const twoDays = level === 'smp_sma' && !!f.smpSecondDate && /^\d{4}-\d{2}-\d{2}$/.test(f.smpSecondDate) && f.smpSecondDate !== f.eventDate;
+  const dayOptions: { value: BreakDays; label: string }[] = twoDays
+    ? [
+        { value: 'both', label: t('a_s_breakBoth') },
+        ...([['event', f.eventDate], ['second', f.smpSecondDate!]] as const)
+          .slice()
+          .sort((a, b) => a[1].localeCompare(b[1]))
+          .map(([value, date]) => ({ value, label: fmtDay(date, lang) })),
+      ]
+    : [];
   return (
     <fieldset className="space-y-4 rounded-card border border-border p-5">
       <legend className="flex items-center gap-2.5 px-1 text-base font-extrabold text-foreground">
@@ -200,6 +211,18 @@ function LevelTimes({ level, f, setF }: { level: Level; f: Settings; setF: (s: S
             onChange={(e) => setF({ ...f, [brkKeys[1]]: e.target.value || null })}
           />
         </div>
+        {twoDays && sch.breakStart && sch.breakEnd && (
+          <div className="space-y-2">
+            <p className="text-sm font-bold text-foreground">{t('a_s_breakDays')}</p>
+            <Segmented
+              label={t('a_s_breakDays')}
+              value={f.breakDays ?? 'both'}
+              onChange={(v) => setF({ ...f, breakDays: v })}
+              options={dayOptions}
+              className="grid w-full grid-cols-3 gap-1"
+            />
+          </div>
+        )}
         {(sch.breakStart || sch.breakEnd) && (
           <Button variant="ghost" size="sm" onClick={() => setF({ ...f, [brkKeys[0]]: null, [brkKeys[1]]: null })}>
             {t('a_s_breakClear')}

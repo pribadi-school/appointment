@@ -30,6 +30,8 @@ export type Schedule = {
   slotCount?: number | null;
   /** Every day this schedule runs (sorted); missing = eventDate only. Same times each day. */
   dates?: string[];
+  /** Days that have the break; missing = every day. */
+  breakDates?: string[];
 };
 
 /** The days a level runs: SD on the event date, SMP–SMA also on its second day. */
@@ -38,8 +40,18 @@ export function levelDates(s: Settings, level: Level): string[] {
   return [s.eventDate, ...second].sort();
 }
 
-/** Settings narrowed to one day (for per-day grids): every level runs on `date` only. */
-export const onDay = (s: Settings, date: string): Settings => ({ ...s, eventDate: date, smpSecondDate: null });
+/** The days SMP–SMA's break applies to, or undefined for every day. */
+export function smpBreakDates(s: Settings): string[] | undefined {
+  if (!s.smpSecondDate || s.smpSecondDate === s.eventDate || !s.breakDays || s.breakDays === 'both') return undefined;
+  return [s.breakDays === 'second' ? s.smpSecondDate : s.eventDate];
+}
+
+/** Settings narrowed to one day (for per-day grids): every level runs on `date` only, with that day's break. */
+export function onDay(s: Settings, date: string): Settings {
+  const brk = smpBreakDates(s);
+  const on = !brk || brk.includes(date);
+  return { ...s, eventDate: date, smpSecondDate: null, breakDays: 'both', breakStart: on ? s.breakStart : null, breakEnd: on ? s.breakEnd : null };
+}
 
 export function scheduleFor(s: Settings, level: Level): Schedule {
   return { ...levelDay(s, level), dates: levelDates(s, level) };
@@ -48,7 +60,7 @@ export function scheduleFor(s: Settings, level: Level): Schedule {
 function levelDay(s: Settings, level: Level): Schedule {
   return level === 'sd'
     ? { eventDate: s.eventDate, dayStart: s.sdDayStart, dayEnd: s.sdDayEnd, slotMinutes: s.sdSlotMinutes, breakStart: s.sdBreakStart ?? null, breakEnd: s.sdBreakEnd ?? null, pauseMinutes: s.sdPauseMinutes ?? 0 }
-    : { eventDate: s.eventDate, dayStart: s.dayStart, dayEnd: s.dayEnd, slotMinutes: s.slotMinutes, breakStart: s.breakStart ?? null, breakEnd: s.breakEnd ?? null, pauseMinutes: s.pauseMinutes ?? 0 };
+    : { eventDate: s.eventDate, dayStart: s.dayStart, dayEnd: s.dayEnd, slotMinutes: s.slotMinutes, breakStart: s.breakStart ?? null, breakEnd: s.breakEnd ?? null, pauseMinutes: s.pauseMinutes ?? 0, breakDates: smpBreakDates(s) };
 }
 
 /**
@@ -84,7 +96,7 @@ export function breakMinutes(s: { breakStart?: string | null; breakEnd?: string 
 /** A level's or teacher's break as epoch ms [start, end) on the event day, or null. */
 // (Not Settings: those hold both levels' breaks — use scheduleFor/teacherSchedule first.)
 export function breakOf(s: Schedule & { sdBreakStart?: never }): [number, number] | null {
-  if (!breakMinutes(s)) return null;
+  if (!breakMinutes(s) || (s.breakDates && !s.breakDates.includes(s.eventDate))) return null;
   return [jakartaTime(s.eventDate, s.breakStart!), jakartaTime(s.eventDate, s.breakEnd!)];
 }
 
@@ -155,10 +167,12 @@ export const overlaps = (a: number, aMin: number, b: number, bMin: number) => a 
 
 /** All slot start times (epoch ms) for one level's or teacher's day(s), skipping the break. */
 export function slotStarts(s: Schedule): number[] {
-  const list = slotMinuteList(toMin(s.dayStart), s.slotMinutes, toMin(s.dayEnd), s.slotCount ?? null, breakMinutes(s), s.pauseMinutes ?? 0);
+  const list = (brk: [number, number] | null) => slotMinuteList(toMin(s.dayStart), s.slotMinutes, toMin(s.dayEnd), s.slotCount ?? null, brk, s.pauseMinutes ?? 0);
+  const withBreak = list(breakMinutes(s));
+  const noBreak = s.breakDates ? list(null) : withBreak;
   return (s.dates ?? [s.eventDate]).flatMap((d) => {
     const day = jakartaTime(d, '00:00');
-    return list.map((m) => day + m * MINUTE);
+    return (!s.breakDates || s.breakDates.includes(d) ? withBreak : noBreak).map((m) => day + m * MINUTE);
   });
 }
 

@@ -5,6 +5,9 @@ export type Lang = 'en' | 'id';
 /** 'sd' = primary school (grades 1–6), 'smp_sma' = junior/senior high (7–12). */
 export type Level = 'sd' | 'smp_sma';
 
+/** SMP–SMA's break days: both, only the event date, or only the second day. */
+export type BreakDays = 'both' | 'event' | 'second';
+
 export type Settings = {
   eventDate: string; // "2026-10-17" (Asia/Jakarta calendar date)
   dayStart: string; // "08:30"  — SMP–SMA
@@ -17,6 +20,7 @@ export type Settings = {
   sdSlotMinutes: number; // 15
   breakStart: string | null; // "10:00" — SMP–SMA break, or null
   breakEnd: string | null; // "10:15"
+  breakDays: BreakDays; // which SMP–SMA day(s) have the break (with only one day: that day)
   sdBreakStart: string | null; // "09:30" — SD has its own break, or null
   sdBreakEnd: string | null; // "09:45"
   pauseMinutes: number; // 0–30: SMP–SMA transition pause between slots

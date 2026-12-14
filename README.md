@@ -63,7 +63,9 @@ level:
   each set in that level's box, e.g. SMP–SMA 10.00–10.15 and SD
   09.30–09.45. No slot runs into it; slots carry on from its end. A level
   with a fixed end time keeps that end (fewer slots); an SD grade with its
-  own number of slots keeps them all (its day ends later).
+  own number of slots keeps them all (its day ends later). When SMP–SMA
+  runs on two days, "Break on" picks both days or just one of them; the
+  other day's slots run straight through.
 - **Transition pause** (optional, Event settings, 0–30 min per level): a
   gap after every slot so the room can change over, e.g. 10-minute slots
   with a 2-minute pause start 09.00, 09.12, 09.24… Slots keep their length;

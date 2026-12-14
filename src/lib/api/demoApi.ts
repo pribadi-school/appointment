@@ -43,7 +43,7 @@ function freshDb(): Db {
   const teachers: Teacher[] = parseSeed().map((t) => ({ ...t, dayStart: null, slotMinutes: null, id: uid() }));
   const settings: Settings = {
     eventDate: demoEventDate(), dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true, sdBookingOpen: true,
-    sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null,
+    sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, breakDays: 'both',
     sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0,
     smpSecondDate: null, slcStart: '08:00', slcMinutes: 15,
   };
@@ -91,7 +91,7 @@ function demoBooking(teacher: Teacher, slotStart: number, child: string, n: numb
 function read(): Db {
   const db = load<Db | null>(KEYS.demoDb, null);
   // Older saved demo data has no pause settings yet: no pause.
-  if (db) return { ...db, settings: { ...db.settings, pauseMinutes: db.settings.pauseMinutes ?? 0, sdPauseMinutes: db.settings.sdPauseMinutes ?? 0, sdBookingOpen: db.settings.sdBookingOpen ?? db.settings.bookingOpen, smpSecondDate: db.settings.smpSecondDate ?? null, slcStart: db.settings.slcStart === undefined ? '08:00' : db.settings.slcStart, slcMinutes: db.settings.slcMinutes === undefined ? 15 : db.settings.slcMinutes } };
+  if (db) return { ...db, settings: { ...db.settings, pauseMinutes: db.settings.pauseMinutes ?? 0, sdPauseMinutes: db.settings.sdPauseMinutes ?? 0, sdBookingOpen: db.settings.sdBookingOpen ?? db.settings.bookingOpen, smpSecondDate: db.settings.smpSecondDate ?? null, breakDays: db.settings.breakDays ?? 'both', slcStart: db.settings.slcStart === undefined ? '08:00' : db.settings.slcStart, slcMinutes: db.settings.slcMinutes === undefined ? 15 : db.settings.slcMinutes } };
   const fresh = freshDb();
   save(KEYS.demoDb, fresh);
   return fresh;
@@ -502,6 +502,8 @@ export function createDemoApi(): Api {
       const [breakStart, breakEnd] = pair(s.breakStart, s.breakEnd);
       const [sdBreakStart, sdBreakEnd] = pair(s.sdBreakStart, s.sdBreakEnd);
       const second = s.smpSecondDate?.trim() || null;
+      const breakDays = s.breakDays ?? 'both';
+      if (!['both', 'event', 'second'].includes(breakDays)) throw new AppError('INVALID_INPUT');
       if (second && (!/^\d{4}-\d{2}-\d{2}$/.test(second) || second === s.eventDate)) throw new AppError('INVALID_INPUT');
       // Student Led Conference times: both empty, or a start on 5 minutes + 5–60 min (same rule as the server).
       const slcStart = s.slcStart?.trim() || null;
@@ -509,7 +511,7 @@ export function createDemoApi(): Api {
       if ((slcStart === null) !== (slcMinutes === null)) throw new AppError('INVALID_INPUT');
       if (slcStart !== null && (!/^\d{2}:\d{2}$/.test(slcStart) || Number(slcStart.slice(3)) % 5 !== 0 || bad('00:00', '23:59', slcMinutes!)))
         throw new AppError('INVALID_INPUT');
-      s = { ...s, breakStart, breakEnd, sdBreakStart, sdBreakEnd, smpSecondDate: second, slcStart, slcMinutes };
+      s = { ...s, breakDays, breakStart, breakEnd, sdBreakStart, sdBreakEnd, smpSecondDate: second, slcStart, slcMinutes };
       // Bookings move with their day: old event date → new, old second day → new second day.
       const old = db.settings;
       const moves = new Map([[old.eventDate, s.eventDate]]);

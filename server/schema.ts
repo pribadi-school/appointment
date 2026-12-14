@@ -171,6 +171,9 @@ export const MIGRATIONS: Step[][] = [
       await pool.query('UPDATE settings SET sd_booking_open = booking_open');
     },
   ],
+
+  // 8 — which SMP–SMA day(s) have the break: 'both' | 'event' (event_date) | 'second' (smp_second_date)
+  [addColumn('settings', 'break_days', "VARCHAR(8) NOT NULL DEFAULT 'both'")],
 ];
 
 /** Creates/updates the tables. Returns how many migrations were applied. */

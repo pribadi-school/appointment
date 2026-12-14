@@ -82,7 +82,7 @@ type SettingsRow = Row & {
   event_date: string; day_start: string; day_end: string; slot_minutes: number; booking_open: number; sd_booking_open: number;
   sd_day_start: string; sd_day_end: string; sd_slot_minutes: number;
   break_start: string | null; break_end: string | null; sd_break_start: string | null; sd_break_end: string | null;
-  pause_minutes: number; sd_pause_minutes: number; smp_second_date: string | null;
+  pause_minutes: number; sd_pause_minutes: number; smp_second_date: string | null; break_days?: string | null;
   slc_start: string | null; slc_minutes: number | null;
 };
 type TeacherRow = Row & {
@@ -107,6 +107,7 @@ export const toSettings = (r: SettingsRow): Settings => ({
   sdSlotMinutes: r.sd_slot_minutes,
   breakStart: hhmm(r.break_start),
   breakEnd: hhmm(r.break_end),
+  breakDays: r.break_days === 'event' || r.break_days === 'second' ? r.break_days : 'both',
   sdBreakStart: hhmm(r.sd_break_start),
   sdBreakEnd: hhmm(r.sd_break_end),
   pauseMinutes: Number(r.pause_minutes ?? 0),
@@ -180,9 +181,12 @@ export function teacherSlotOk(s: SettingsRow, t: Grid, slotMs: number): boolean 
   const dStart = minutes(t.day_start ?? slcOf(s, t)?.start ?? (sd ? s.sd_day_start : s.day_start));
   const dEnd = minutes(sd ? s.sd_day_end : s.day_end);
   const len = teacherMinutes(s, t);
-  const brk = breakMinutes(
+  // SMP–SMA's break can be on one of its two days only (break_days).
+  const day = local.slice(0, 10);
+  const smpBreakToday = !s.smp_second_date || !s.break_days || s.break_days === 'both' || day === (s.break_days === 'second' ? s.smp_second_date : s.event_date);
+  const brk = sd || smpBreakToday ? breakMinutes(
     sd ? { breakStart: hhmm(s.sd_break_start), breakEnd: hhmm(s.sd_break_end) } : { breakStart: hhmm(s.break_start), breakEnd: hhmm(s.break_end) },
-  );
+  ) : null;
   const gap = Number((sd ? s.sd_pause_minutes : s.pause_minutes) ?? 0);
   return slotMinuteList(dStart, len, dEnd, t.slot_count, brk, gap).includes(tMin);
 }
@@ -756,6 +760,8 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       };
       const brk = breakPair(x.breakStart, x.breakEnd);
       const sdBrk = breakPair(x.sdBreakStart, x.sdBreakEnd);
+      const breakDays = x.breakDays === undefined || x.breakDays === null ? 'both' : x.breakDays;
+      if (breakDays !== 'both' && breakDays !== 'event' && breakDays !== 'second') fail('INVALID_INPUT');
       // SMP–SMA's second day: empty, or a real date other than the event date.
       const second = trimOrNull(x.smpSecondDate);
       if (second && (!DATE_RE.test(second) || Number.isNaN(Date.parse(second + 'T00:00:00Z')) || second === str(x.eventDate))) fail('INVALID_INPUT');
@@ -783,8 +789,8 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
         await c.query(
           `UPDATE settings SET event_date = ?, day_start = ?, day_end = ?, slot_minutes = ?, booking_open = ?, sd_booking_open = ?,
              sd_day_start = ?, sd_day_end = ?, sd_slot_minutes = ?, break_start = ?, break_end = ?,
-             sd_break_start = ?, sd_break_end = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, slc_start = ?, slc_minutes = ?, updated_at = ? WHERE id = 1`,
-          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, (x.sdBookingOpen ?? x.bookingOpen) ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], x.pauseMinutes, x.sdPauseMinutes, second, slcStart, slcMin, sqlTime(clock())],
+             sd_break_start = ?, sd_break_end = ?, break_days = ?, pause_minutes = ?, sd_pause_minutes = ?, smp_second_date = ?, slc_start = ?, slc_minutes = ?, updated_at = ? WHERE id = 1`,
+          [x.eventDate, times[0], times[1], x.slotMinutes, x.bookingOpen ? 1 : 0, (x.sdBookingOpen ?? x.bookingOpen) ? 1 : 0, times[2], times[3], x.sdSlotMinutes, brk[0], brk[1], sdBrk[0], sdBrk[1], breakDays, x.pauseMinutes, x.sdPauseMinutes, second, slcStart, slcMin, sqlTime(clock())],
         );
         const s = await settingsRow(c);
         const all = await rows<BookingRow & Grid>(

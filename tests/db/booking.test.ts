@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startDatabase, type Harness } from './harness';
 import { parentLockName } from '../../server/db.ts';
 import type { Settings, Teacher } from '../../src/lib/types.ts';
-import { slotMinuteList } from '../../src/lib/time.ts';
+import { onDay as dayOnly, scheduleFor, slotMinuteList, slotStarts } from '../../src/lib/time.ts';
 
 let db: Harness;
 /** SMP–SMA subject teachers (not homeroom teachers: those only see their own class). */
@@ -56,7 +56,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await q('DELETE FROM bookings');
   eventDate = jakartaDay(30);
-  await q('UPDATE settings SET booking_open = 1, sd_booking_open = 1, event_date = ?, break_start = NULL, break_end = NULL, sd_break_start = NULL, sd_break_end = NULL, pause_minutes = 0, sd_pause_minutes = 0, smp_second_date = NULL, slc_start = NULL, slc_minutes = NULL', [eventDate]);
+  await q('UPDATE settings SET booking_open = 1, sd_booking_open = 1, event_date = ?, break_start = NULL, break_end = NULL, break_days = "both", sd_break_start = NULL, sd_break_end = NULL, pause_minutes = 0, sd_pause_minutes = 0, smp_second_date = NULL, slc_start = NULL, slc_minutes = NULL', [eventDate]);
 });
 
 describe('double booking is impossible', () => {
@@ -281,7 +281,7 @@ describe('primary school (SD)', () => {
     await book(g4, at('08:15'), '081211112222', 'Rafi', '4');
     const base: Settings = {
       eventDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true, sdBookingOpen: true,
-      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0, smpSecondDate: null, slcStart: null, slcMinutes: null,
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, breakDays: 'both', sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0, smpSecondDate: null, slcStart: null, slcMinutes: null,
     };
     const save = (sdDayStart: string, sdSlotMinutes: number) => outcome(db.api.adminSaveSettings(token, { ...base, sdDayStart, sdSlotMinutes }));
     // 20-minute SD slots would put 08.15 off the grid → refused, nothing changes.
@@ -453,6 +453,27 @@ describe('SMP–SMA: two days, walking time, homeroom first', () => {
     expect(starts).toEqual([onDay(dayBefore(), '09:00'), at('09:00')]);
     const rows = await q<{ child_name: string; d: string }>(`SELECT child_name, DATE_FORMAT(slot_start + INTERVAL 7 HOUR, '%Y-%m-%d') d FROM bookings ORDER BY child_name`);
     expect(rows).toEqual([{ child_name: 'Aisyah Putri', d: eventDate }, { child_name: 'Dua', d: dayBefore() }]);
+  });
+
+  it('the break can be on one day only: that day skips it, the other books through it', async () => {
+    const token = await adminToken();
+    const s: Settings = { ...(await db.api.getSettings()), smpSecondDate: dayBefore(), breakStart: '10:00', breakEnd: '10:15' };
+    expect(await outcome(db.api.adminSaveSettings(token, { ...s, breakDays: 'event' }))).toBe('OK');
+    const saved = await db.api.getSettings();
+    expect(saved.breakDays).toBe('event');
+    expect(await outcome(book(teacherA, at('10:00'), '081288800031'))).toBe('INVALID_SLOT'); // break on the event date
+    expect(await outcome(book(teacherA, at('10:15'), '081288800033'))).toBe('OK');
+    expect(await outcome(book(teacherA, onDay(dayBefore(), '10:00'), '081288800032'))).toBe('OK'); // no break the day before
+    // The browser draws the same grids.
+    const all = slotStarts(scheduleFor(saved, 'smp_sma'));
+    expect(all).toContain(onDay(dayBefore(), '10:00'));
+    expect(all).not.toContain(at('10:00'));
+    expect(scheduleFor(dayOnly(saved, dayBefore()), 'smp_sma').breakStart).toBeNull();
+    expect(scheduleFor(dayOnly(saved, eventDate), 'smp_sma').breakStart).toBe('10:00');
+    // Moving the break onto the day before would cover that booking → refused, nothing changes.
+    expect(await outcome(db.api.adminSaveSettings(token, { ...s, breakDays: 'second' }))).toBe('SCHEDULE_CONFLICT');
+    expect((await db.api.getSettings()).breakDays).toBe('event');
+    expect(await outcome(db.api.adminSaveSettings(token, { ...s, breakDays: 'monday' as never }))).toBe('INVALID_INPUT');
   });
 
   it('a parent needs a slot free between two SMP–SMA teachers; same teacher, SD or the admin need not', async () => {
@@ -738,7 +759,7 @@ describe('teacher and admin sessions', () => {
     const newDate = new Date(Date.parse(eventDate) + 7 * 86_400_000).toISOString().slice(0, 10);
     const s: Settings = {
       eventDate: newDate, dayStart: '08:30', dayEnd: '12:30', slotMinutes: 10, bookingOpen: true, sdBookingOpen: true,
-      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0, smpSecondDate: null, slcStart: null, slcMinutes: null,
+      sdDayStart: '08:00', sdDayEnd: '12:00', sdSlotMinutes: 15, breakStart: null, breakEnd: null, breakDays: 'both', sdBreakStart: null, sdBreakEnd: null, pauseMinutes: 0, sdPauseMinutes: 0, smpSecondDate: null, slcStart: null, slcMinutes: null,
     };
     await db.api.adminSaveSettings(token, s);
     expect((await db.api.getSlots())[0].slotStart).toBe(Date.parse(`${newDate}T12:20:00+07:00`));

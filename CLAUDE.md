@@ -53,16 +53,23 @@ public data must call `bump(...)` for its topic after committing.
 
 Every teacher row has `level` ('sd' | 'smp_sma'). An SD row is a *class*
 (homeroom_class '1'…'6'), named after its two homeroom teachers. Each level has
-its own day and slot length (`settings.day_*`/`slot_minutes` vs `sd_*`), so:
-- A teacher/SD class can override its level's day: `day_start`,
-  `slot_minutes`, `slot_count` (set per grade in Event settings, per teacher in
-  Teachers). Never use `settings.slotMinutes` / `slotStarts(settings)` /
-  `scheduleFor` for a specific teacher — use `teacherSchedule(settings,
-  teacher)` / `teacherMinutes` from `src/lib/time.ts`. Grids (board,
-  dashboard) are one per level, columns = `levelGrid()` (every start any
+one or more days in the `event_days` table (migration 9; `Settings.days`),
+each with its own date, times, slot length, pause and break. The old
+`settings.event_date`/`day_*`/`sd_*`/`smp_second_date`/`break_*` columns are
+no longer read (kept only so migration 9 could copy them). So:
+- A teacher/SD class can override its level's times on every day:
+  `day_start`, `slot_minutes`, `slot_count` (set per grade in Event settings,
+  per teacher in Teachers). For a specific teacher use `teacherSlots` (every
+  day), `teacherSchedule(settings, teacher, date)` (one day) and
+  `teacherMinutes(settings, teacher, slotStart)` (length on that slot's day)
+  from `src/lib/time.ts` — never `scheduleFor`. Grids (board, dashboard) are
+  one per level and day (`onDay`), columns = `levelGrid()` (every start any
   teacher has).
-- Server: `teacherSlotOk(settings, teacher, slot)` / `teacherMinutes` in
-  `server/logic.ts`; class must fit the level (`classFitsLevel`); "one room
+- Admin saves one level at a time: `adminSaveLevel` (switch + all its days +
+  SLC), which moves a day's bookings when its date changes and refuses
+  (`SCHEDULE_CONFLICT`) anything that leaves a booking off the grid.
+- Server: `teacherSlotOk(settings, teacher, slot)` / `minutesAt` in
+  `server/logic.ts` (the same `time.ts` helpers); class must fit the level (`classFitsLevel`); "one room
   at a time" is an *overlap* check (`parentOverlaps`) under a per-phone
   `GET_LOCK` (`parentLockName`, includes the DB name — lock names are shared
   by every database on a shared host), not equal start times.

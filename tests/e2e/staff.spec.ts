@@ -53,13 +53,12 @@ test('admin: book a walk-in, block a break, export, edit a teacher, change setti
 
   // Close SMP–SMA booking from settings (SD stays open); the parent pages then say so.
   await page.getByRole('tab', { name: 'Event settings' }).click();
-  await expect(page.getByText(/24 slots: 08\.30 – 08\.40 … 12\.20 – 12\.30/)).toBeVisible();
-  await page.getByRole('switch', { name: 'Parents can book online · Junior – Senior High School' }).click();
-
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  // Saved = finished saving and the form has no unsaved changes any more.
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).not.toHaveAttribute('aria-busy');
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await page.getByRole('radio', { name: 'Junior – Senior High' }).click();
+  await expect(page.getByText(/08\.30 – 12\.30 · 10 min · no break · 24 slots/).first()).toBeVisible();
+  // The switch saves on its own.
+  const open = page.getByRole('switch', { name: 'Parents can book online' });
+  await open.click();
+  await expect(open).toHaveAttribute('aria-checked', 'false');
   await page.goto('/');
   await expect(page.getByRole('link', { name: /Junior – Senior.*Booking closed/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /Primary/ })).not.toContainText('Booking closed');
@@ -158,6 +157,39 @@ test('admin: times per grade, e.g. Grade 1 in 10-minute slots; parents see them'
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('button', { name: '08.10, Available' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^08\.15,/ })).toHaveCount(0);
+});
+
+test('admin: adds a second SD day starting later; parents choose between both days', async ({ page }) => {
+  await page.goto('/admin');
+  await page.getByLabel('Password').fill('demo');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('tab', { name: 'Event settings' }).click();
+  // Primary is the first tab: one day to start with, and it can't be removed.
+  await expect(page.getByText('Day 1')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Add a day' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: 'New day' })).toBeVisible();
+  await sheet.getByLabel('First slot starts').fill('09:00');
+  await expect(sheet.getByText(/^12 slots: 09\.00 – 09\.15/)).toBeVisible();
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByText(/09\.00 – 12\.00 · 15 min · no break · 12 slots/)).toBeVisible();
+
+  // Parent side: SD now asks which day; the new day starts at 09.00.
+  await page.goto('/sd');
+  await page.getByLabel('Your name').fill('Ibu Dua');
+  await page.getByLabel('Child’s name').fill('Hari');
+  await page.getByRole('button', { name: /Child’s class/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Grade 2', exact: true }).click();
+  await page.getByLabel('WhatsApp number').fill('0812 9000 0002');
+  const days = page.getByRole('group', { name: 'Which day will you come?' }).getByRole('button');
+  await expect(days).toHaveCount(2);
+  await days.last().click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('button', { name: /^09\.00,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^08\.00,/ })).toHaveCount(0);
 });
 
 test('live dashboard: public, no sign-in; shows the consultation in progress with room and booking code', async ({ page, context }) => {

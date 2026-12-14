@@ -28,13 +28,11 @@ The choice is remembered on each device.
 level:
 - **SMP–SMA** (grades 7–12): parents choose a teacher by subject, then a time
   (10-minute slots from 08.30 by default).
-  - **Two days** (Event settings → SMP–SMA "second day"): e.g. 18 and 19
-    December. Parents choose **one** day in step 1 ("Which day will you
-    come?"); all of a child's SMP–SMA consultations are on that day (once
-    the child has a booking, its day is fixed; a sibling may come on the
-    other day). Every SMP–SMA teacher has the same times on both days. SD
-    stays on the event date.
-  - **Student Led Conference timetable** (Event settings, SMP–SMA box):
+  - **Several days**: see "Event days" below. All of a child's SMP–SMA
+    consultations are on one day (once the child has a booking, its day is
+    fixed; a sibling may come on another day).
+  - **Student Led Conference timetable** (Event settings → Junior – Senior
+    High):
     every SMP–SMA homeroom teacher has its own start and slot length,
     08.00 and 15 minutes by default, until the level's end time. Other
     teachers keep the SMP–SMA times (10 minutes).
@@ -58,15 +56,22 @@ level:
 - **SD** (grades 1–6): there is no teacher list. Each SD class is one record,
   named after its **two homeroom teachers**, who sit together. Parents choose
   the class, then a time (15-minute slots from 08.00 to 12.00 by default).
-  SD times are set separately from SMP–SMA times in Event settings.
-- **Break** (optional, Event settings): one for SMP–SMA and one for SD,
-  each set in that level's box, e.g. SMP–SMA 10.00–10.15 and SD
-  09.30–09.45. No slot runs into it; slots carry on from its end. A level
-  with a fixed end time keeps that end (fewer slots); an SD grade with its
-  own number of slots keeps them all (its day ends later). When SMP–SMA
-  runs on two days, "Break on" picks both days or just one of them; the
-  other day's slots run straight through.
-- **Transition pause** (optional, Event settings, 0–30 min per level): a
+- **Event days** (Admin → Event settings, one tab per level: Primary,
+  Junior – Senior High, Other): each level has a list of days — one or
+  more, e.g. SMP–SMA on 18 and 19 December, SD on 19 December only. Every
+  day has its own first/last slot time, slot length, transition pause and
+  break; **Edit** opens one day, **Add a day** copies the last day onto the
+  next date, **Remove** (only with two or more days) is refused while the
+  day has bookings. Changing a day's date moves that day's bookings with
+  it; a change that would leave a booking outside the new times is
+  refused. With more than one day, parents choose **one** day in step 1
+  ("Which day will you come?"). SD grade times and the SLC timetable apply
+  on every day of their level. Other holds the teacher PIN and maintenance.
+- **Break** (optional, per day): e.g. 10.00–10.15. No slot runs into it;
+  slots carry on from its end. A day with a fixed end time keeps that end
+  (fewer slots); an SD grade with its own number of slots keeps them all
+  (its day ends later).
+- **Transition pause** (optional, per day, 0–30 min): a
   gap after every slot so the room can change over, e.g. 10-minute slots
   with a 2-minute pause start 09.00, 09.12, 09.24… Slots keep their length;
   after the break the next slot starts right at its end. Same rule for a
@@ -176,7 +181,7 @@ the admin password, and sets the teacher PIN (only if none is set yet). It is
 safe to run again: it never deletes bookings or teachers.
 
 - Change the admin password: `ADMIN_PASSWORD='…' node app.cjs admin-password`
-- Change the teacher PIN: **Admin → Event settings → Teacher PIN**, or
+- Change the teacher PIN: **Admin → Event settings → Other → Teacher PIN**, or
   `TEACHER_PIN='…' node app.cjs teacher-pin`. Changing it signs every teacher out.
 
 Typing the values on the command line keeps them out of every file. (They
@@ -210,11 +215,9 @@ the starting list from step 4). Delete the file from your computer too.
 
 ### 6. Before the day (from the Admin page, no code)
 
-1. **Event settings**: set the event date (and SMP–SMA's second day, if
-   any), and the first/last slot times and
-   slot length for SMP–SMA and for SD, and each level's transition pause
-   and break if any.
-   Booking can be opened and closed here or on the dashboard.
+1. **Event settings**: on the Primary and Junior – Senior High tabs, set
+   each level's days (date, first/last slot, slot length, pause, break).
+   Booking can be opened and closed there or on the dashboard.
 2. **Teachers → Rooms by subject**: replace the placeholder room names with
    the real ones. You can also edit any single teacher's room. SD classes
    (rooms "Grade 1" … "Grade 6") are edited one by one: filter

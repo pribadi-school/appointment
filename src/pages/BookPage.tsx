@@ -81,9 +81,10 @@ export function BookPage({ level }: { level: Level }) {
   const [result, setResult] = useState<{ id: string; code: string } | null>(null);
   const [chosenDay, setDay] = useState<string | null>(() => load<string | null>(KEYS.parentDay, null));
   const dates = settings ? levelDates(settings, level) : [];
-  const multiDay = level === 'smp_sma' && dates.length > 1;
-  const smpIds = useMemo(() => new Set(teachers.filter((x) => x.level === 'smp_sma').map((x) => x.id)), [teachers]);
-  const lockedDay = multiDay ? (busy.filter((b) => b.sameChild && smpIds.has(b.teacherId)).map((b) => jakartaDate(b.slotStart))[0] ?? null) : null;
+  // Either level may run on several days: the parent picks one, and a child already booked comes back that day.
+  const multiDay = dates.length > 1;
+  const levelIds = useMemo(() => new Set(teachers.filter((x) => x.level === level).map((x) => x.id)), [teachers, level]);
+  const lockedDay = multiDay ? (busy.filter((b) => b.sameChild && levelIds.has(b.teacherId)).map((b) => jakartaDate(b.slotStart))[0] ?? null) : null;
   const day = !settings ? null : !multiDay ? (dates[0] ?? null) : (lockedDay ?? (chosenDay && dates.includes(chosenDay) ? chosenDay : null));
   const heading = useRef<HTMLDivElement>(null);
 

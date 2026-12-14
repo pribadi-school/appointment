@@ -11,7 +11,7 @@ import { Header } from '../components/Header';
 import { Card, PulseDot, Segmented, Skeleton, cx } from '../components/ui';
 import { useI18n } from '../lib/i18n';
 import { slotKey, useLive, useNow } from '../lib/live';
-import { breakOf, currentSlotIndex, scheduleFor, fmtDate, fmtTime, gridCurrentIndex, jakartaDate, levelDates, levelGrid, onDay, slotStarts, slotState, teacherSchedule, type SlotState } from '../lib/time';
+import { breakOf, currentSlotIndex, eventDates, scheduleFor, fmtDate, fmtTime, gridCurrentIndex, jakartaDate, levelDates, levelGrid, onDay, slotStarts, slotState, teacherSchedule, type SlotState } from '../lib/time';
 import type { Level, Settings, Teacher } from '../lib/types';
 
 type View = 'grid' | 'rooms';
@@ -38,7 +38,7 @@ export default function BoardPage() {
   const [view, setView] = useState<View>(() => (window.innerWidth < 640 ? 'rooms' : 'grid'));
   const [query, setQuery] = useState('');
   // SMP–SMA can run on two days: the board shows one day (today's, on the day).
-  const dates = all ? levelDates(all, 'smp_sma') : [];
+  const dates = all ? eventDates(all) : [];
   const [picked, setPicked] = useState<string | null>(null);
   const day = picked && dates.includes(picked) ? picked : defaultDay(dates, jakartaDate(now));
   const settings = useMemo(() => (all && day ? onDay(all, day) : null), [all, day]);
@@ -74,7 +74,7 @@ export default function BoardPage() {
   const last = Math.max(...spans.map(([, e]) => e));
   let nowText: string;
   if (!settings) nowText = '';
-  else if (jakartaDate(now) !== settings.eventDate) nowText = t('b_eventDay', { date: fmtDate(settings.eventDate, lang) });
+  else if (jakartaDate(now) !== day) nowText = t('b_eventDay', { date: fmtDate(day, lang) });
   else if (spans.length && now < first) nowText = t('b_startsAt', { time: fmtTime(first) });
   else if (!spans.length || now >= last) nowText = t('b_ended');
   else nowText = t('b_now', { range: fmtTime(now) });
@@ -90,7 +90,7 @@ export default function BoardPage() {
                 {nowText}
               </p>
               <p className="text-xs text-muted-foreground">
-                {simulated ? t('b_simulated', { time: fmtTime(now) }) : settings && jakartaDate(now) === settings.eventDate ? fmtDate(settings.eventDate, lang) : t('liveHelp')}
+                {simulated ? t('b_simulated', { time: fmtTime(now) }) : settings && jakartaDate(now) === day ? fmtDate(day, lang) : t('liveHelp')}
               </p>
             </div>
           </div>

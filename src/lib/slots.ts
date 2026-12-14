@@ -1,7 +1,7 @@
 /** Slot helpers that combine settings, live public slots and the clock. */
 import { useMemo } from 'react';
 import { slotKey, useLive, useNow } from './live';
-import { jakartaDate, slotStarts, slotState, teacherSchedule, type SlotState } from './time';
+import { jakartaDate, slotState, teacherMinutes, teacherSlots, type SlotState } from './time';
 
 export type SlotView = { start: number; key: string; state: SlotState; label: string | null; flashing: boolean };
 
@@ -17,11 +17,11 @@ export function useTeacherSlots(teacherId: string | null): SlotView[] {
   const homeroom = teacher?.homeroomClass ?? null;
   return useMemo(() => {
     if (!settings || !teacherId || !level) return [];
-    const sch = teacherSchedule(settings, { level, slotCount: count, dayStart: ownStart, slotMinutes: ownLength, homeroomClass: homeroom });
-    return slotStarts(sch).map((start) => {
+    const own = { level, slotCount: count, dayStart: ownStart, slotMinutes: ownLength, homeroomClass: homeroom };
+    return teacherSlots(settings, own).map((start) => {
       const key = slotKey(teacherId, start);
       const entry = slots.get(key);
-      return { start, key, state: slotState(entry, start, sch.slotMinutes, now), label: entry?.label ?? null, flashing: flashing.has(key) };
+      return { start, key, state: slotState(entry, start, teacherMinutes(settings, own, start), now), label: entry?.label ?? null, flashing: flashing.has(key) };
     });
   }, [settings, teacherId, level, count, ownStart, ownLength, homeroom, slots, flashing, now]);
 }
@@ -34,7 +34,7 @@ export function useAvailableCounts(day?: string | null): Map<string, number> {
     const out = new Map<string, number>();
     if (!settings) return out;
     for (const t of teachers) {
-      const starts = slotStarts(teacherSchedule(settings, t)).filter((s) => s > now && (!day || jakartaDate(s) === day));
+      const starts = teacherSlots(settings, t).filter((s) => s > now && (!day || jakartaDate(s) === day));
       out.set(t.id, starts.filter((s) => !slots.has(slotKey(t.id, s))).length);
     }
     return out;

@@ -99,7 +99,7 @@ export function MySchedulePage() {
   const showLookup = !query || (list && list.length === 0 && !loading);
   const teacherName = (b: Booking) => byId.get(b.teacherId)?.name ?? '-';
   // Slot lengths differ by level and per SD class.
-  const minutesOf = (b: Booking) => (settings ? teacherMinutes(settings, byId.get(b.teacherId)) : 10);
+  const minutesOf = (b: Booking) => (settings ? teacherMinutes(settings, byId.get(b.teacherId), b.slotStart) : 10);
 
   return (
     <div className="min-h-dvh">

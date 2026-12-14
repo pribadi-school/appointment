@@ -1,7 +1,7 @@
 /** Export all bookings to CSV or Excel (.xlsx) from the admin page. */
 import { formatPhone } from './phone';
 import { classLabel } from './teachers';
-import { fmtDate, fmtRange, jakartaDate, teacherMinutes } from './time';
+import { eventDates, fmtDate, fmtRange, jakartaDate, teacherMinutes } from './time';
 import type { T } from './i18n';
 import type { Booking, Lang, Settings, Teacher } from './types';
 
@@ -19,7 +19,7 @@ function rows(bookings: Booking[], teachers: Teacher[], settings: Settings, t: T
       const teacher = byId.get(b.teacherId);
       return [
         fmtDate(jakartaDate(b.slotStart), lang, { weekday: undefined }),
-        fmtRange(b.slotStart, teacherMinutes(settings, teacher)),
+        fmtRange(b.slotStart, teacherMinutes(settings, teacher, b.slotStart)),
         teacher?.name ?? '',
         teacher?.subject ?? '',
         teacher?.room ?? '',
@@ -44,7 +44,7 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-const fileName = (settings: Settings, ext: string) => `consultations-${settings.eventDate}.${ext}`;
+const fileName = (settings: Settings, ext: string) => `consultations-${eventDates(settings)[0] ?? 'event'}.${ext}`;
 
 export function exportCsv(bookings: Booking[], teachers: Teacher[], settings: Settings, t: T, lang: Lang, notes: Record<string, string> = {}) {
   const esc = (v: string) => (/[",\n;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);

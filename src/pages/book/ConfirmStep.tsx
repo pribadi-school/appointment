@@ -79,7 +79,7 @@ export function ConfirmStep({ flow }: { flow: Flow }) {
         </div>
         <dl className="flex flex-col gap-4 p-[18px]">
           <Row icon={<Clock className="size-5" />} tone="blue" label={t('c_time')}>
-            <span className="tabular-nums">{fmtRange(flow.slotStart, teacherMinutes(settings, teacher))}</span>
+            <span className="tabular-nums">{fmtRange(flow.slotStart, teacherMinutes(settings, teacher, flow.slotStart))}</span>
           </Row>
           <Row icon={<CalendarDays className="size-5" />} tone="amber" label={t('c_date')}>
             {fmtDate(jakartaDate(flow.slotStart), lang)}

@@ -17,7 +17,7 @@ import { useLive, useNow } from '../lib/live';
 import { formatPhone } from '../lib/phone';
 import { KEYS, load, save } from '../lib/storage';
 import { avatarText, classLabel } from '../lib/teachers';
-import { breakOf, currentSlotIndex, fmtDate, fmtRange, jakartaDate, slotStarts, teacherSchedule } from '../lib/time';
+import { breakOf, fmtDate, fmtRange, jakartaDate, teacherMinutes, teacherSchedule, teacherSlots } from '../lib/time';
 import { BreakMarker, breakBetween } from '../components/BreakMarker';
 import { errorCode, type Booking, type ErrorCode, type Session } from '../lib/types';
 import { waLink } from '../lib/whatsapp';
@@ -240,10 +240,11 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
   }, [fetchSchedule, version]);
 
   // The teacher's own level decides the times (SD and SMP–SMA differ).
-  const sch = settings && teacher ? teacherSchedule(settings, teacher) : null;
-  const starts = useMemo(() => (sch ? slotStarts(sch) : []), [sch?.dayStart, sch?.dayEnd, sch?.slotMinutes, sch?.eventDate, sch?.breakStart, sch?.breakEnd, sch?.slotCount, sch?.pauseMinutes, sch?.dates?.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const minutes = sch?.slotMinutes ?? 10;
-  const current = currentSlotIndex(starts, minutes, now);
+  // Every day of the teacher's level; each day has its own times and slot length.
+  const starts = useMemo(() => (settings && teacher ? teacherSlots(settings, teacher) : []), [settings, teacher]);
+  const minutesAt = (s: number) => (settings && teacher ? teacherMinutes(settings, teacher, s) : 10);
+  const current = starts.findIndex((s) => now >= s && now < s + minutesAt(s) * 60_000);
+  const dayCount = new Set(starts.map(jakartaDate)).size;
   const byStart = useMemo(() => new Map((bookings ?? []).map((b) => [b.slotStart, b])), [bookings]);
 
   useEffect(() => {
@@ -326,11 +327,12 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
             {starts.map((s, i) => {
               const b = byStart.get(s);
               const isNow = i === current;
+              const minutes = minutesAt(s);
               const past = s + minutes * 60_000 <= now;
               const day = jakartaDate(s);
-              const brk = sch ? breakOf({ ...sch, eventDate: day }) : null;
-              // SMP–SMA's two days: a heading where each day starts.
-              const newDay = (sch?.dates?.length ?? 1) > 1 && (i === 0 || jakartaDate(starts[i - 1]) !== day);
+              const brk = settings && teacher ? breakOf(teacherSchedule(settings, teacher, day)) : null;
+              // Several days: a heading where each day starts.
+              const newDay = dayCount > 1 && (i === 0 || jakartaDate(starts[i - 1]) !== day);
               return (
                 <Fragment key={s}>
                 {newDay && (

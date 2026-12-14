@@ -31,12 +31,11 @@ export function TimeStep({ flow }: { flow: Flow }) {
     const out = new Map<number, 'busy' | 'tooClose'>();
     if (!settings || !teacher) return out;
     const byId = new Map(teachers.map((x) => [x.id, x]));
-    const mine = teacherMinutes(settings, teacher);
     const held = flow.busy
       .filter((b) => b.teacherId !== flow.teacherId)
-      .map((b) => ({ start: b.slotStart, minutes: teacherMinutes(settings, byId.get(b.teacherId)), level: byId.get(b.teacherId)?.level ?? teacher.level, teacherId: b.teacherId }));
+      .map((b) => ({ start: b.slotStart, minutes: teacherMinutes(settings, byId.get(b.teacherId), b.slotStart), level: byId.get(b.teacherId)?.level ?? teacher.level, teacherId: b.teacherId }));
     for (const s of slots) {
-      const clash = parentClash(s.start, mine, teacher.level, teacher.id, held);
+      const clash = parentClash(s.start, teacherMinutes(settings, teacher, s.start), teacher.level, teacher.id, held);
       if (clash) out.set(s.start, clash);
     }
     return out;
@@ -75,7 +74,7 @@ export function TimeStep({ flow }: { flow: Flow }) {
   }, [slots, busyAt, flow, toast, t]);
 
   // Slots grouped by hour; a new group (after a break marker) where the break falls.
-  const brk = settings && teacher && day ? breakOf({ ...teacherSchedule(settings, teacher), eventDate: day }) : null;
+  const brk = settings && teacher && day ? breakOf(teacherSchedule(settings, teacher, day)) : null;
   const byHour = useMemo(() => {
     const out: { hour: string; list: SlotView[]; afterBreak: boolean }[] = [];
     daySlots.forEach((s, i) => {

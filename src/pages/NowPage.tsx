@@ -15,7 +15,7 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useLive, useNow } from '../lib/live';
 import { classLabel } from '../lib/teachers';
-import { breakOf, fmtDate, scheduleFor, fmtRange, fmtTime, jakartaDate, jakartaTime, levelDates, onDay, slotStarts, teacherSchedule } from '../lib/time';
+import { breakOf, fmtDate, scheduleFor, fmtRange, fmtTime, jakartaDate, jakartaTime, levelDates, levelDays, onDay, slotStarts, teacherSchedule } from '../lib/time';
 import { defaultDay } from '../components/DayTabs';
 import { inBreak } from '../components/BreakMarker';
 import { type Booking, type Level, type Settings, type Teacher } from '../lib/types';
@@ -114,11 +114,18 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
   const [openedAt] = useState(() => Date.now());
   const today = jakartaDate(clock.now);
   // One day: sample mode → today; else this level's day that is today (or the next one).
+  const shownDay = liveSettings ? (dummy ? today : defaultDay(levelDates(liveSettings, level), today)) : today;
   const settings = useMemo(
-    () => (liveSettings ? onDay(liveSettings, dummy ? today : defaultDay(levelDates(liveSettings, level), today)) : liveSettings),
-    [dummy, liveSettings, today, level],
+    () =>
+      !liveSettings
+        ? liveSettings
+        : dummy
+          ? // Sample mode: this level's first day's times, as if they were today.
+            { ...liveSettings, days: levelDays(liveSettings, level).slice(0, 1).map((d) => ({ ...d, date: today })) }
+          : onDay(liveSettings, shownDay),
+    [dummy, liveSettings, today, level, shownDay],
   );
-  const now = dummy && settings ? jakartaTime(settings.eventDate, DUMMY_START) + (clock.now - openedAt) : clock.now;
+  const now = dummy && settings ? jakartaTime(shownDay, DUMMY_START) + (clock.now - openedAt) : clock.now;
   const simulated = dummy || clock.simulated;
   const [fetched, setFetched] = useState<Booking[] | null>(null);
   const sample = useMemo(() => (dummy && settings ? sampleBookings(settings, teachers, level) : null), [dummy, settings, teachers, level]);
@@ -188,7 +195,7 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
   }, [pages]);
   const shown = current.slice((page % pages) * perPage, (page % pages + 1) * perPage);
 
-  const eventDay = settings && jakartaDate(now) === settings.eventDate;
+  const eventDay = settings && jakartaDate(now) === shownDay;
   const brk = settings ? breakOf(scheduleFor(settings, level)) : null;
   const onBreak = Boolean(eventDay) && inBreak(brk, now);
 
@@ -245,7 +252,7 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
             <div className="contents sm:block">
               <p className="col-span-2 row-start-2 flex items-center gap-2 text-[clamp(13px,1.8vh,24px)] text-on-hero-soft sm:mt-[1vh] sm:justify-end">
                 <CalendarDays className="size-[1em] shrink-0" aria-hidden />
-                {settings ? fmtDate(settings.eventDate, lang) : ''}
+                {settings ? fmtDate(shownDay, lang) : ''}
                 {simulated && ` · ${t('b_simulated', { time: fmtTime(now) })}`}
               </p>
               <p className="col-start-2 row-start-1 text-right text-[clamp(14px,2vh,26px)] font-semibold sm:mt-[0.8vh]" aria-live="polite">
@@ -274,7 +281,7 @@ function NowScreen({ level, dummy }: { level: Level; dummy?: boolean }) {
                 <p className="text-[clamp(22px,3.6vh,48px)] font-bold">{t('now_none')}</p>
               )}
               <p className="mt-2 text-[clamp(16px,2.4vh,32px)] text-muted-foreground">
-                {eventDay && Number.isFinite(nextStart) ? t('now_nextAt', { time: fmtTime(nextStart) }) : eventDay ? t('b_ended') : t('b_eventDay', { date: fmtDate(settings.eventDate, lang) })}
+                {eventDay && Number.isFinite(nextStart) ? t('now_nextAt', { time: fmtTime(nextStart) }) : eventDay ? t('b_ended') : t('b_eventDay', { date: fmtDate(shownDay, lang) })}
               </p>
             </Card>
           </div>

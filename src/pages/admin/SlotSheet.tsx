@@ -8,7 +8,7 @@ import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
 import { formatPhone } from '../../lib/phone';
 import { classLabel } from '../../lib/teachers';
-import { fmtDay, fmtRange, fmtTime, jakartaDate, levelDates, slotStarts, teacherSchedule } from '../../lib/time';
+import { fmtDay, fmtRange, fmtTime, jakartaDate, levelDates, teacherMinutes, teacherSlots } from '../../lib/time';
 import { classesFor } from '../../lib/types';
 import { useAdmin } from './AdminPage';
 
@@ -42,7 +42,7 @@ export function SlotSheet({ teacherId, slotStart, onClose }: { teacherId: string
   const taken = new Set((bookings ?? []).filter((b) => b.teacherId === moveTeacher && b.id !== booking?.id).map((b) => String(b.slotStart)));
   const title = t('a_slotTitle', {
     teacher: teacher.name,
-    time: (levelDates(settings, teacher.level).length > 1 ? `${fmtDay(jakartaDate(slotStart), lang)} · ` : '') + fmtRange(slotStart, teacherSchedule(settings, teacher).slotMinutes),
+    time: (levelDates(settings, teacher.level).length > 1 ? `${fmtDay(jakartaDate(slotStart), lang)} · ` : '') + fmtRange(slotStart, teacherMinutes(settings, teacher, slotStart)),
   });
   // Bookings move only within the same level (the child's class decides it).
   const moveTarget = teachers.find((x) => x.id === moveTeacher) ?? teacher;
@@ -181,7 +181,7 @@ export function SlotSheet({ teacherId, slotStart, onClose }: { teacherId: string
               label={t('a_moveTime')}
               value={moveTime}
               onChange={setMoveTime}
-              options={slotStarts(teacherSchedule(settings, moveTarget)).map((s) => ({
+              options={teacherSlots(settings, moveTarget).map((s) => ({
                 value: String(s),
                 label: `${levelDates(settings, moveTarget.level).length > 1 ? `${fmtDay(jakartaDate(s), lang)} · ` : ''}${fmtTime(s)}${taken.has(String(s)) ? ` (${t('st_taken')})` : ''}`,
                 disabled: taken.has(String(s)),

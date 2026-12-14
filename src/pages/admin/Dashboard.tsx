@@ -7,7 +7,8 @@ import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useLive, useNow } from '../../lib/live';
 import { classLabel } from '../../lib/teachers';
-import { breakOf, fmtTime, scheduleFor, gridCurrentIndex, jakartaDate, levelDates, levelGrid, onDay, slotStarts, teacherSchedule } from '../../lib/time';
+import { breakOf, eventDates, fmtTime, scheduleFor, gridCurrentIndex, jakartaDate, levelDates, levelGrid, onDay, slotStarts, teacherSchedule, teacherSlots } from '../../lib/time';
+import { levelInputOf } from './levelInput';
 import { BreakBodyCell, BreakHeadCell, breakColumn, inBreak } from '../../components/BreakMarker';
 import { bookingOpenFor, type Booking, type Level, type Settings, type Teacher } from '../../lib/types';
 import { useAdmin } from './AdminPage';
@@ -37,12 +38,12 @@ export function Dashboard() {
   );
 
   if (!settings || !bookings) return <Skeleton className="h-[60vh] rounded-lg" />;
-  const dates = levelDates(settings, 'smp_sma');
+  const dates = eventDates(settings);
   const day = picked && dates.includes(picked) ? picked : defaultDay(dates, jakartaDate(now));
   const daySettings = onDay(settings, day);
 
   const real = bookings.filter((b) => b.kind === 'booking');
-  const totalSlots = teachers.filter((x) => x.available).reduce((n, x) => n + slotStarts(teacherSchedule(settings, x)).length, 0);
+  const totalSlots = teachers.filter((x) => x.available).reduce((n, x) => n + teacherSlots(settings, x).length, 0);
   const stats = [
     { label: t('a_stat_booked'), value: real.length, tone: 'blue' as const, icon: CalendarCheck },
     { label: t('a_stat_done'), value: real.filter((b) => b.status === 'done').length, tone: 'green' as const, icon: Check },
@@ -67,7 +68,6 @@ export function Dashboard() {
           {LEVELS.map((level) => {
             const open = bookingOpenFor(settings, level);
             const name = t(level === 'sd' ? 'lvl_sd' : 'lvl_smp');
-            const key = level === 'sd' ? 'sdBookingOpen' : 'bookingOpen';
             return (
               <div key={level} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div className="min-w-0">
@@ -79,7 +79,7 @@ export function Dashboard() {
                 <Switch
                   checked={open}
                   label={`${name}: ${open ? t('a_closeBooking') : t('a_openBooking')}`}
-                  onChange={(v) => run(() => api.adminSaveSettings(token, { ...settings, [key]: v }), `${name}: ${v ? t('a_bookingOpen') : t('a_bookingClosed')}`)}
+                  onChange={(v) => run(() => api.adminSaveLevel(token, level, levelInputOf(settings, level, { bookingOpen: v })), `${name}: ${v ? t('a_bookingOpen') : t('a_bookingClosed')}`)}
                 />
               </div>
             );

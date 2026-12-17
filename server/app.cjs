@@ -20013,7 +20013,6 @@ var ApiError = class extends Error {
 var fail = (code) => {
 	throw new ApiError(code);
 };
-var TZ_OFFSET_MS = 252e5;
 var CLASS_RE = /^((7|8|9|10|11|12)[A-Z]|[1-6])$/;
 var TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)(:00)?$/;
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -20289,9 +20288,6 @@ function createBackend(pool, database, clock = Date.now) {
 						...ids
 					])) fail("HOMEROOM_FIRST");
 				}
-				const day = (ms) => new Date(ms + TZ_OFFSET_MS).toISOString().slice(0, 10);
-				if ((await rows(c, `SELECT b.slot_start FROM bookings b JOIN teachers t ON t.id = b.teacher_id
-            WHERE b.phone = ? AND b.kind = 'booking' AND b.child_key = ? AND t.level = 'smp_sma'`, [phone, childKey(childName)])).some((b) => day(fromSqlTime(b.slot_start)) !== day(slotMs))) fail("ONE_DAY");
 			}
 			const id = (0, node_crypto.randomUUID)();
 			try {

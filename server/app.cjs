@@ -19688,7 +19688,8 @@ var MIGRATIONS = [
       break_start    TIME        NULL,
       break_end      TIME        NULL,
       UNIQUE KEY event_days_level_date_key (level, date)
-    ) ${TABLE}`, (pool) => fillEventDays(pool).then(() => void 0)]
+    ) ${TABLE}`, (pool) => fillEventDays(pool).then(() => void 0)],
+	[addColumn("teachers", "off_days", "TEXT NULL")]
 ];
 /**
 * Migration 9's copy: today's settings row → event_days, only while the table
@@ -19944,12 +19945,14 @@ function ownDay(s, t, lvl) {
 		const list = slotMinuteList(toMin(dayStart), slotMinutes, null, slotCount, breakMinutes(lvl), lvl.pauseMinutes);
 		dayEnd = toHhmm(list.length ? list[list.length - 1] + slotMinutes : toMin(dayStart));
 	}
+	const off = Boolean(t.offDays?.length) && levelDays(s, t.level).some((d) => d.date === lvl.eventDate && t.offDays.includes(d.id));
 	return {
 		...lvl,
 		dayStart,
 		dayEnd,
 		slotMinutes,
-		slotCount
+		slotCount,
+		off
 	};
 }
 /**
@@ -19969,6 +19972,7 @@ var teacherMinutes = (s, t, at) => {
 };
 /** Slot start times (epoch ms) for one day of a level or teacher, skipping the break. */
 function slotStarts(s) {
+	if (s.off) return [];
 	const day = jakartaTime(s.eventDate, "00:00");
 	return slotMinuteList(toMin(s.dayStart), s.slotMinutes, toMin(s.dayEnd), s.slotCount ?? null, breakMinutes(s), s.pauseMinutes ?? 0).map((m) => day + m * MINUTE);
 }
@@ -20112,6 +20116,7 @@ var toTeacher = (r) => ({
 	isLeadership: Boolean(r.is_leadership),
 	room: r.room ?? null,
 	available: Boolean(r.available),
+	offDays: str(r.off_days).split(",").filter(Boolean),
 	sortOrder: Number(r.sort_order ?? 0)
 });
 var toBooking = (b) => ({
@@ -20135,7 +20140,8 @@ var ownOf = (t) => ({
 	slotCount: t.slot_count ?? null,
 	dayStart: hhmm(t.day_start),
 	slotMinutes: t.slot_minutes ?? null,
-	homeroomClass: t.homeroom_class
+	homeroomClass: t.homeroom_class,
+	offDays: t.off_days ? t.off_days.split(",") : []
 });
 /**
 * Is this the start of one of this teacher's slots, on one of their level's
@@ -20212,7 +20218,7 @@ function createBackend(pool, database, clock = Date.now) {
 	* PARENT_TOO_CLOSE for SMP–SMA back to back. (Caller holds the phone's lock.)
 	*/
 	async function checkParentClash(c, s, phone, slotMs, len, level, teacherId, exclude, walkGap) {
-		const held = (await rows(c, `SELECT b.id, b.teacher_id, b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes, t.homeroom_class
+		const held = (await rows(c, `SELECT b.id, b.teacher_id, b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes, t.homeroom_class, t.off_days
          FROM bookings b JOIN teachers t ON t.id = b.teacher_id
         WHERE b.phone = ? AND b.kind = 'booking'`, [phone])).filter((b) => b.id !== exclude).map((b) => ({
 			start: fromSqlTime(b.slot_start),
@@ -20559,12 +20565,13 @@ function createBackend(pool, database, clock = Date.now) {
 			const slotMinutes = optInt(t.slotMinutes);
 			const dayStart = str(t.dayStart) || null;
 			const sortOrder = optInt(t.sortOrder);
+			const offDays = t.offDays == null ? null : Array.isArray(t.offDays) ? [...new Set(t.offDays.map(str))] : [""];
 			const bool = (v, dflt) => v === null || v === void 0 ? dflt : v === true || v === "true";
 			if (charLen(name) < 2 || charLen(name) > 120 || level !== "sd" && level !== "smp_sma" || [
 				subject,
 				role,
 				room
-			].some((v) => v !== null && charLen(v) > 200) || grades.some((g) => !Number.isInteger(g) || (level === "sd" ? g < 1 || g > 6 : g < 7 || g > 12)) || homeroom !== null && !CLASS_RE.test(homeroom) || (level === "sd" ? !/^[1-6]$/.test(homeroom ?? "") : homeroom !== null && /^[1-6]$/.test(homeroom)) || slotCount !== null && (!Number.isInteger(slotCount) || slotCount < 1 || slotCount > 96) || slotMinutes !== null && (!Number.isInteger(slotMinutes) || slotMinutes < 5 || slotMinutes > 60) || dayStart !== null && !TIME_RE.test(dayStart) || sortOrder !== null && !Number.isInteger(sortOrder)) fail("INVALID_INPUT");
+			].some((v) => v !== null && charLen(v) > 200) || grades.some((g) => !Number.isInteger(g) || (level === "sd" ? g < 1 || g > 6 : g < 7 || g > 12)) || homeroom !== null && !CLASS_RE.test(homeroom) || (level === "sd" ? !/^[1-6]$/.test(homeroom ?? "") : homeroom !== null && /^[1-6]$/.test(homeroom)) || slotCount !== null && (!Number.isInteger(slotCount) || slotCount < 1 || slotCount > 96) || slotMinutes !== null && (!Number.isInteger(slotMinutes) || slotMinutes < 5 || slotMinutes > 60) || dayStart !== null && !TIME_RE.test(dayStart) || sortOrder !== null && !Number.isInteger(sortOrder) || offDays !== null && (offDays.length > 30 || offDays.some((d) => !/^[0-9a-f-]{36}$/i.test(d)))) fail("INVALID_INPUT");
 			const values = {
 				name,
 				level,
@@ -20577,7 +20584,8 @@ function createBackend(pool, database, clock = Date.now) {
 				available: bool(t.available, true) ? 1 : 0,
 				slot_count: slotCount,
 				day_start: dayStart,
-				slot_minutes: slotMinutes
+				slot_minutes: slotMinutes,
+				...offDays === null ? {} : { off_days: offDays.join(",") || null }
 			};
 			const id = str(t.id) || null;
 			const out = await tx(pool, async (c) => {
@@ -20593,7 +20601,8 @@ function createBackend(pool, database, clock = Date.now) {
 					return newId;
 				}
 				const s = await loadSettings(c, "LOCK IN SHARE MODE");
-				if (!await one(c, "SELECT id FROM teachers WHERE id = ? FOR UPDATE", [id])) fail("NOT_FOUND");
+				const found = await one(c, "SELECT id, off_days FROM teachers WHERE id = ? FOR UPDATE", [id]);
+				if (!found) fail("NOT_FOUND");
 				await c.query("UPDATE teachers SET ? WHERE id = ?", [sortOrder === null ? values : {
 					...values,
 					sort_order: sortOrder
@@ -20603,7 +20612,8 @@ function createBackend(pool, database, clock = Date.now) {
 					slot_count: slotCount,
 					day_start: dayStart,
 					slot_minutes: slotMinutes,
-					homeroom_class: homeroom
+					homeroom_class: homeroom,
+					off_days: offDays === null ? found.off_days : offDays.join(",") || null
 				};
 				if ((await rows(c, "SELECT slot_start, kind, child_class FROM bookings WHERE teacher_id = ?", [id])).some((b) => !teacherSlotOk(s, grid, fromSqlTime(b.slot_start)) || b.kind === "booking" && !classFitsLevel(b.child_class, level))) fail("SCHEDULE_CONFLICT");
 				return id;
@@ -20703,7 +20713,7 @@ function createBackend(pool, database, clock = Date.now) {
 					sqlTime(clock())
 				]);
 				const s = await loadSettings(c);
-				if ((await rows(c, "SELECT b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes, t.homeroom_class FROM bookings b JOIN teachers t ON t.id = b.teacher_id WHERE t.level = ?", [level])).some((b) => !teacherSlotOk(s, b, fromSqlTime(b.slot_start)))) fail("SCHEDULE_CONFLICT");
+				if ((await rows(c, "SELECT b.slot_start, t.level, t.slot_count, t.day_start, t.slot_minutes, t.homeroom_class, t.off_days FROM bookings b JOIN teachers t ON t.id = b.teacher_id WHERE t.level = ?", [level])).some((b) => !teacherSlotOk(s, b, fromSqlTime(b.slot_start)))) fail("SCHEDULE_CONFLICT");
 			});
 			await bump(pool, "settings", "slots");
 		},

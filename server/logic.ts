@@ -36,7 +36,6 @@ const fail = (code: string): never => {
 // Small helpers
 // ---------------------------------------------------------------------------
 
-const TZ_OFFSET_MS = 7 * 3600_000; // Asia/Jakarta, no daylight saving
 const CLASS_RE = /^((7|8|9|10|11|12)[A-Z]|[1-6])$/;
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)(:00)?$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -379,15 +378,6 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
           );
           if (!slc) fail('HOMEROOM_FIRST');
         }
-        // One day per child: all SMP–SMA consultations on the day of the first (the Student Led Conference).
-        const day = (ms: number) => new Date(ms + TZ_OFFSET_MS).toISOString().slice(0, 10);
-        const same = await rows<{ slot_start: string }>(
-          c,
-          `SELECT b.slot_start FROM bookings b JOIN teachers t ON t.id = b.teacher_id
-            WHERE b.phone = ? AND b.kind = 'booking' AND b.child_key = ? AND t.level = 'smp_sma'`,
-          [phone, childKey(childName)],
-        );
-        if (same.some((b) => day(fromSqlTime(b.slot_start)) !== day(slotMs))) fail('ONE_DAY');
       }
       const id = randomUUID();
       try {

@@ -149,12 +149,6 @@ function insertBooking(db: Db, i: BookInput, by: 'parent' | 'admin'): Booking {
     if (homeroomOfOtherClass(teacher, i.childClass)) throw new AppError('HOMEROOM_OTHER_CLASS');
     const booked = db.bookings.filter((b) => b.kind === 'booking' && b.phone === phone && childKey(b.childName ?? '') === childKey(childName)).map((b) => b.teacherId);
     if (needsHomeroomFirst(db.teachers, i.childClass, teacher.id, booked)) throw new AppError('HOMEROOM_FIRST');
-    // One day per child: all SMP–SMA consultations on the day of the first (the Student Led Conference).
-    const smp = new Set(db.teachers.filter((t) => t.level === 'smp_sma').map((t) => t.id));
-    const days = db.bookings
-      .filter((b) => b.kind === 'booking' && b.phone === phone && smp.has(b.teacherId) && childKey(b.childName ?? '') === childKey(childName))
-      .map((b) => jakartaDate(b.slotStart));
-    if (days.some((d) => d !== jakartaDate(i.slotStart))) throw new AppError('ONE_DAY');
   }
   if (db.bookings.some((b) => b.teacherId === i.teacherId && b.slotStart === i.slotStart)) throw new AppError('SLOT_TAKEN');
   if (phone) {

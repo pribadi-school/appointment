@@ -28,9 +28,9 @@ The choice is remembered on each device.
 level:
 - **SMP–SMA** (grades 7–12): parents choose a teacher by subject, then a time
   (10-minute slots from 08.30 by default).
-  - **Several days**: see "Event days" below. All of a child's SMP–SMA
-    consultations are on one day (once the child has a booking, its day is
-    fixed; a sibling may come on another day).
+  - **Several days**: see "Event days" below. Each booking can be on any
+    day: once the homeroom teacher (SLC) is booked, the child's other
+    teachers may be on the same day or another one.
   - **Student Led Conference timetable** (Event settings → Junior – Senior
     High):
     every SMP–SMA homeroom teacher has its own start and slot length,

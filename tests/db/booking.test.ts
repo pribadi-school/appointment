@@ -618,12 +618,12 @@ describe('SMP–SMA: Student Led Conference timetable, one day per child', () =>
     expect((await db.api.getSettings()).slcStart).toBeNull();
   });
 
-  it('all of a child’s SMP–SMA consultations are on one day; a sibling may come on the other', async () => {
+  it('after the Student Led Conference, a child’s other SMP–SMA teachers may be on any day', async () => {
     const token = await adminToken();
     await addSmpDay(token, dayBefore());
     await book(homeroom10A, onDay(dayBefore(), '09:00'), '081299900021', 'Raka', '10A'); // SLC on the first day
-    expect(await outcome(book(teacherC, at('10:00'), '081299900021', 'Raka', '10A'))).toBe('ONE_DAY');
-    expect(await outcome(book(teacherC, onDay(dayBefore(), '10:00'), '081299900021', 'Raka', '10A'))).toBe('OK');
+    expect(await outcome(book(teacherC, at('10:00'), '081299900021', 'Raka', '10A'))).toBe('OK'); // another teacher, the other day
+    expect(await outcome(book(teacherA, onDay(dayBefore(), '10:00'), '081299900021', 'Raka', '10A'))).toBe('OK');
     expect(await outcome(book(homeroom10A, at('09:00'), '081299900021', 'Salma', '10A'))).toBe('OK'); // sibling, other day
     // The admin may place a walk-in on either day.
     expect(await outcome(db.api.adminBook(token, { teacherId: teacherB, slotStart: at('11:00'), parentName: 'Ibu', childName: 'Raka', childClass: '10A', phone: '081299900021', lang: 'en' }))).toBe('OK');

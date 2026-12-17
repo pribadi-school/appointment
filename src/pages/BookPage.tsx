@@ -6,7 +6,7 @@
  * The current step lives in the URL (?step=time) so the phone's back button
  * goes back one step, like a native app.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ChevronLeft } from 'lucide-react';
 import { Header } from '../components/Header';
@@ -15,7 +15,7 @@ import { api } from '../lib/api';
 import { useI18n, type MessageKey } from '../lib/i18n';
 import { useLive } from '../lib/live';
 import { KEYS, load, save } from '../lib/storage';
-import { jakartaDate, levelDates } from '../lib/time';
+import { levelDates } from '../lib/time';
 import { levelOfClass, type BusySlot, type Level, type ParentDetails } from '../lib/types';
 import { DetailsStep } from './book/DetailsStep';
 import { TeacherStep } from './book/TeacherStep';
@@ -81,11 +81,11 @@ export function BookPage({ level }: { level: Level }) {
   const [result, setResult] = useState<{ id: string; code: string } | null>(null);
   const [chosenDay, setDay] = useState<string | null>(() => load<string | null>(KEYS.parentDay, null));
   const dates = settings ? levelDates(settings, level) : [];
-  // Either level may run on several days: the parent picks one, and a child already booked comes back that day.
+  // Either level may run on several days: the parent picks one for this booking (any day; the homeroom
+  // teacher's day doesn't bind the others).
   const multiDay = dates.length > 1;
-  const levelIds = useMemo(() => new Set(teachers.filter((x) => x.level === level).map((x) => x.id)), [teachers, level]);
-  const lockedDay = multiDay ? (busy.filter((b) => b.sameChild && levelIds.has(b.teacherId)).map((b) => jakartaDate(b.slotStart))[0] ?? null) : null;
-  const day = !settings ? null : !multiDay ? (dates[0] ?? null) : (lockedDay ?? (chosenDay && dates.includes(chosenDay) ? chosenDay : null));
+  const lockedDay: string | null = null;
+  const day = !settings ? null : !multiDay ? (dates[0] ?? null) : (chosenDay && dates.includes(chosenDay) ? chosenDay : null);
   const heading = useRef<HTMLDivElement>(null);
 
   const raw = params.get('step') as Step | null;

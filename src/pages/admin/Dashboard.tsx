@@ -96,7 +96,7 @@ export function Dashboard() {
       </div>
       <div className="space-y-6">
         {LEVELS.map((level) => {
-          const list = sorted.filter((x) => x.level === level);
+          const list = sorted.filter((x) => x.level === level && !teacherSchedule(daySettings, x).off);
           if (!list.length || !levelDates(settings, level).includes(day)) return null;
           const grid = levelGrid(daySettings, level, list);
           return (

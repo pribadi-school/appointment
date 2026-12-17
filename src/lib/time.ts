@@ -28,6 +28,8 @@ export type Schedule = {
   breakEnd: string | null;
   pauseMinutes: number;
   slotCount?: number | null;
+  /** The teacher is off on this day: no slots. */
+  off?: boolean;
 };
 
 /** A level's event days, in date order. */
@@ -94,7 +96,7 @@ export function breakOf(s: Schedule): [number, number] | null {
 }
 
 /** What a teacher can override about their level's days (each null = the day's). */
-export type OwnSchedule = { level: Level; slotCount: number | null; dayStart?: string | null; slotMinutes?: number | null; homeroomClass?: string | null };
+export type OwnSchedule = { level: Level; slotCount: number | null; dayStart?: string | null; slotMinutes?: number | null; homeroomClass?: string | null; offDays?: string[] };
 
 /** SMP–SMA homeroom teachers run the Student Led Conference on their own timetable (when set). */
 export const slcTimes = (s: Settings, t: OwnSchedule) =>
@@ -119,7 +121,8 @@ function ownDay(s: Settings, t: OwnSchedule, lvl: Schedule): Schedule {
     const list = slotMinuteList(toMin(dayStart), slotMinutes, null, slotCount, breakMinutes(lvl), lvl.pauseMinutes);
     dayEnd = toHhmm(list.length ? list[list.length - 1] + slotMinutes : toMin(dayStart));
   }
-  return { ...lvl, dayStart, dayEnd, slotMinutes, slotCount };
+  const off = Boolean(t.offDays?.length) && levelDays(s, t.level).some((d) => d.date === lvl.eventDate && t.offDays!.includes(d.id));
+  return { ...lvl, dayStart, dayEnd, slotMinutes, slotCount, off };
 }
 
 /**
@@ -148,7 +151,7 @@ export const teacherMinutes = (s: Settings, t: OwnSchedule | undefined, at?: num
  */
 export function levelGrid(s: Settings, level: Level, teachers: OwnSchedule[]) {
   const list = teachers.filter((t) => t.level === level);
-  const schedules = (list.length ? list : [{ level, slotCount: null }]).flatMap((t) => teacherDays(s, t));
+  const schedules = (list.length ? list : [{ level, slotCount: null }]).flatMap((t) => teacherDays(s, t)).filter((x) => !x.off);
   const starts = [...new Set(schedules.flatMap(slotStarts))].sort((a, b) => a - b);
   const end = schedules.length ? Math.max(...schedules.map((x) => jakartaTime(x.eventDate, x.dayEnd))) : 0;
   const lengths = [...new Set(schedules.map((x) => x.slotMinutes))].sort((a, b) => a - b);
@@ -169,6 +172,7 @@ export const overlaps = (a: number, aMin: number, b: number, bMin: number) => a 
 
 /** Slot start times (epoch ms) for one day of a level or teacher, skipping the break. */
 export function slotStarts(s: Schedule): number[] {
+  if (s.off) return [];
   const day = jakartaTime(s.eventDate, '00:00');
   return slotMinuteList(toMin(s.dayStart), s.slotMinutes, toMin(s.dayEnd), s.slotCount ?? null, breakMinutes(s), s.pauseMinutes ?? 0).map((m) => day + m * MINUTE);
 }

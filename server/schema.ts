@@ -192,6 +192,9 @@ export const MIGRATIONS: Step[][] = [
     ) ${TABLE}`,
     (pool) => fillEventDays(pool).then(() => undefined),
   ],
+
+  // 10 — event days a teacher is off (comma-separated event_days ids; NULL = none)
+  [addColumn('teachers', 'off_days', 'TEXT NULL')],
 ];
 
 type OldSettings = {

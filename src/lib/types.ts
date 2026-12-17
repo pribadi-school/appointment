@@ -50,6 +50,8 @@ export type Teacher = {
   isLeadership: boolean;
   room: string | null;
   available: boolean;
+  /** Ids of their level's event days this teacher does not attend. */
+  offDays: string[];
   sortOrder: number;
 };
 

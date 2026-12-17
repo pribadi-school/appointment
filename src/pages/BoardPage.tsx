@@ -47,7 +47,7 @@ export default function BoardPage() {
   const visible = useMemo(
     () =>
       teachers
-        .filter((x) => x.available && runs(x.level))
+        .filter((x) => x.available && runs(x.level) && !(settings && teacherSchedule(settings, x).off))
         .filter((x) => !query || `${x.name} ${x.room ?? ''} ${x.subject ?? ''}`.toLowerCase().includes(query.toLowerCase()))
         .sort((a, b) => a.name.localeCompare(b.name)),
     [teachers, query, all, day], // eslint-disable-line react-hooks/exhaustive-deps

@@ -11,7 +11,7 @@ import { useLive } from '../../lib/live';
 import { useAvailableCounts } from '../../lib/slots';
 import { groupTeachers, initials } from '../../lib/teachers';
 import { homeroomIds } from '../../lib/rules';
-import { fmtDay, fmtTime, jakartaDate, levelDates } from '../../lib/time';
+import { fmtDay, fmtTime, jakartaDate, levelDates, teacherSchedule } from '../../lib/time';
 import type { Teacher } from '../../lib/types';
 import type { Flow } from '../BookPage';
 
@@ -20,7 +20,13 @@ export function TeacherStep({ flow }: { flow: Flow }) {
   const { teachers, settings, loading } = useLive();
   const counts = useAvailableCounts(flow.day);
   const [query, setQuery] = useState('');
-  const groups = useMemo(() => groupTeachers(teachers, flow.details.childClass, query, t), [teachers, flow.details.childClass, query, t]);
+  // Teachers who are off on the chosen day are left out; the homeroom teacher stays (they're required).
+  const groups = useMemo(() => {
+    const shown = teachers.filter(
+      (x) => !settings || !flow.day || !teacherSchedule(settings, x, flow.day).off || homeroomIds(teachers, flow.details.childClass).includes(x.id),
+    );
+    return groupTeachers(shown, flow.details.childClass, query, t);
+  }, [teachers, settings, flow.day, flow.details.childClass, query, t]);
 
   // Teachers this child already has a booking with → "Booked · 09.10"
   const bookedWith = useMemo(() => new Map(flow.busy.filter((b) => b.sameChild).map((b) => [b.teacherId, b.slotStart])), [flow.busy]);
@@ -178,7 +184,7 @@ export function TeacherStep({ flow }: { flow: Flow }) {
                                   {t('t_bookedAt', { time: bookedLabel(booked) })}
                                 </span>
                               ) : left === 0 ? (
-                                <StatusPill status="taken" label={t('t_full')} />
+                                <StatusPill status="taken" label={t(settings && flow.day && teacherSchedule(settings, teacher, flow.day).off ? 't_offDay' : 't_full')} />
                               ) : (
                                 <span className="inline-flex rounded-md bg-tone-teal px-2 py-0.5 text-xs font-extrabold text-on-tone-teal">{t('t_left', { n: left })}</span>
                               )}

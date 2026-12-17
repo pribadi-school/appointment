@@ -15,15 +15,16 @@ export function useTeacherSlots(teacherId: string | null): SlotView[] {
   const ownStart = teacher?.dayStart ?? null;
   const ownLength = teacher?.slotMinutes ?? null;
   const homeroom = teacher?.homeroomClass ?? null;
+  const off = (teacher?.offDays ?? []).join(',');
   return useMemo(() => {
     if (!settings || !teacherId || !level) return [];
-    const own = { level, slotCount: count, dayStart: ownStart, slotMinutes: ownLength, homeroomClass: homeroom };
+    const own = { level, slotCount: count, dayStart: ownStart, slotMinutes: ownLength, homeroomClass: homeroom, offDays: off ? off.split(',') : [] };
     return teacherSlots(settings, own).map((start) => {
       const key = slotKey(teacherId, start);
       const entry = slots.get(key);
       return { start, key, state: slotState(entry, start, teacherMinutes(settings, own, start), now), label: entry?.label ?? null, flashing: flashing.has(key) };
     });
-  }, [settings, teacherId, level, count, ownStart, ownLength, homeroom, slots, flashing, now]);
+  }, [settings, teacherId, level, count, ownStart, ownLength, homeroom, off, slots, flashing, now]);
 }
 
 /** Number of still-bookable slots per teacher id (on `day` only, when given). */

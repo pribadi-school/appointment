@@ -65,6 +65,9 @@ no longer read (kept only so migration 9 could copy them). So:
   from `src/lib/time.ts` — never `scheduleFor`. Grids (board, dashboard) are
   one per level and day (`onDay`), columns = `levelGrid()` (every start any
   teacher has).
+- A teacher can be off on some of their level's days (`teachers.off_days`,
+  event-day ids, `Teacher.offDays`): `teacherSchedule` returns `off: true` and
+  no slots for that day, so a day with their bookings can't be switched off.
 - Admin saves one level at a time: `adminSaveLevel` (switch + all its days +
   SLC), which moves a day's bookings when its date changes and refuses
   (`SCHEDULE_CONFLICT`) anything that leaves a booking off the grid.

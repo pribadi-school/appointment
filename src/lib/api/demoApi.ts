@@ -40,7 +40,7 @@ const isTest = typeof navigator !== 'undefined' && navigator.webdriver;
 const DEMO_NAMES = ['Aisyah', 'Bima', 'Citra', 'Dimas', 'Elena', 'Farhan', 'Gita', 'Hafiz', 'Intan', 'Jovan', 'Kirana', 'Raka', 'Salma', 'Yusuf'];
 
 function freshDb(): Db {
-  const teachers: Teacher[] = parseSeed().map((t) => ({ ...t, dayStart: null, slotMinutes: null, id: uid() }));
+  const teachers: Teacher[] = parseSeed().map((t) => ({ ...t, dayStart: null, slotMinutes: null, offDays: [], id: uid() }));
   const date = demoEventDate();
   // SMP–SMA also runs the day before (like Fri 18 + Sat 19 Dec); SD on the Saturday only.
   const dayBefore = jakartaDate(jakartaTime(date, '12:00') - 86_400_000);
@@ -426,6 +426,7 @@ export function createDemoApi(): Api {
         throw new AppError('INVALID_INPUT');
       }
       const clean: Omit<Teacher, 'id' | 'sortOrder'> = {
+        offDays: t.offDays ?? db.teachers.find((x) => x.id === t.id)?.offDays ?? [],
         name: t.name.trim(),
         level,
         slotCount: t.slotCount ?? null,

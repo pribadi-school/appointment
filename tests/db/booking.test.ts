@@ -628,6 +628,30 @@ describe('SMP–SMA: Student Led Conference timetable, one day per child', () =>
     // The admin may place a walk-in on either day.
     expect(await outcome(db.api.adminBook(token, { teacherId: teacherB, slotStart: at('11:00'), parentName: 'Ibu', childName: 'Raka', childClass: '10A', phone: '081299900021', lang: 'en' }))).toBe('OK');
   });
+
+  it('a teacher switched off for one day can only be booked on the others', async () => {
+    const token = await adminToken();
+    await addSmpDay(token, dayBefore());
+    const day = (await db.api.getSettings()).days.find((d) => d.level === 'smp_sma' && d.date === dayBefore())!;
+    const get = async () => (await db.api.getTeachers()).find((t) => t.id === teacherA)!;
+    const save = async (patch: object) => outcome(db.api.adminSaveTeacher(token, { ...(await get()), ...patch }));
+    try {
+      expect(await save({ offDays: [day.id] })).toBe('OK');
+      expect((await get()).offDays).toEqual([day.id]);
+      expect(await outcome(book(teacherA, onDay(dayBefore(), '09:00'), '081299900031'))).toBe('INVALID_SLOT');
+      expect(await outcome(book(teacherA, at('09:00'), '081299900031'))).toBe('OK');
+      // A save that doesn't mention the days (an older page) keeps them.
+      expect(await save({ offDays: undefined })).toBe('OK');
+      expect((await get()).offDays).toEqual([day.id]);
+      // A day that already has a booking can't be switched off.
+      expect(await save({ offDays: [] })).toBe('OK');
+      expect(await outcome(book(teacherA, onDay(dayBefore(), '09:30'), '081299900032', 'Salma'))).toBe('OK');
+      expect(await save({ offDays: [day.id] })).toBe('SCHEDULE_CONFLICT');
+      expect((await get()).offDays).toEqual([]);
+    } finally {
+      await q('UPDATE teachers SET off_days = NULL');
+    }
+  });
 });
 
 describe('privacy: the public sees no names or phone numbers', () => {

@@ -7,6 +7,7 @@ import { api } from '../../lib/api';
 import { isLeadershipRole, parseHomeroom } from '../../data/seedTeachers';
 import { useI18n } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
+import { fmtDate, levelDays } from '../../lib/time';
 import { avatarText, classLabel } from '../../lib/teachers';
 import { OwnScheduleFields, OwnSchedulePreview } from './OwnSchedule';
 import { CLASSES, SD_CLASSES, type Level, type Teacher } from '../../lib/types';
@@ -26,12 +27,13 @@ const NEW: Teacher = {
   isLeadership: false,
   room: null,
   available: true,
+  offDays: [],
   sortOrder: 0,
 };
 
 export function TeachersTab() {
-  const { t } = useI18n();
-  const { teachers } = useLive();
+  const { t, lang } = useI18n();
+  const { teachers, settings } = useLive();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<Teacher | null>(null);
   const [rooms, setRooms] = useState(false);
@@ -87,7 +89,7 @@ export function TeachersTab() {
         </Button>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {list.map((x) => (
           <Card key={x.id} className={cx('flex items-start gap-3.5 p-4 shadow-card', !x.available && 'bg-surface-page')}>
             <Avatar text={avatarText(x)} muted={!x.available} size="lg" tone={x.level === 'sd' ? 'amber' : toneFor(x.name)} />
@@ -105,6 +107,11 @@ export function TeachersTab() {
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {!x.available && <StatusPill status="taken" label={t('a_t_unavailable')} />}
+                {x.available &&
+                  settings &&
+                  levelDays(settings, x.level)
+                    .filter((d) => x.offDays?.includes(d.id))
+                    .map((d) => <StatusPill key={d.id} status="taken" label={`${t('a_t_unavailable')}: ${fmtDate(d.date, lang)}`} />)}
                 {x.isLeadership && <span className="rounded-md bg-tone-blue px-2 py-0.5 text-xs font-bold text-on-tone-blue">{t('t_leadership')}</span>}
               </div>
             </div>
@@ -127,7 +134,7 @@ export function TeachersTab() {
 }
 
 function TeacherSheet({ teacher, onClose }: { teacher: Teacher; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { settings } = useLive();
   const { token, bookings, run } = useAdmin();
   const [f, setF] = useState<Teacher>(teacher);
@@ -268,6 +275,29 @@ function TeacherSheet({ teacher, onClose }: { teacher: Teacher; onClose: () => v
           <span className="text-sm font-semibold text-foreground">{t('a_t_available')}</span>
           <Switch checked={f.available} onChange={(v) => set('available', v)} label={t('a_t_available')} />
         </div>
+        {f.available && settings && levelDays(settings, f.level).length > 1 && (
+          <fieldset className="space-y-2">
+            <legend className="mb-1.5 text-sm font-semibold text-foreground">{t('a_t_days')}</legend>
+            {levelDays(settings, f.level).map((d) => {
+              const off = f.offDays?.includes(d.id) ?? false;
+              const label = fmtDate(d.date, lang);
+              return (
+                <div key={d.id} className="flex items-center justify-between gap-3 rounded-md bg-surface-page px-4 py-3">
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-foreground">{label}</span>
+                    <span className="block text-xs text-muted-foreground">{t(off ? 'a_t_unavailable' : 'st_available')}</span>
+                  </span>
+                  <Switch
+                    checked={!off}
+                    onChange={(on) => set('offDays', on ? f.offDays.filter((x) => x !== d.id) : [...(f.offDays ?? []), d.id])}
+                    label={label}
+                  />
+                </div>
+              );
+            })}
+            <p className="text-sm text-muted-foreground">{t('a_t_daysHint')}</p>
+          </fieldset>
+        )}
 
         {!isNew && (
           <>

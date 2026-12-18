@@ -20442,6 +20442,14 @@ function createBackend(pool, database, clock = Date.now) {
 			])) fail("NOT_FOUND");
 			await bump(pool, "slots");
 		},
+		/** A teacher books one of their own free times for a parent (like an admin walk-in: phone optional, any time). */
+		async teacherBook(token, a) {
+			const s = await requireSession(token, "teacher");
+			return insertBooking({
+				...a,
+				teacherId: s.teacher_id ?? ""
+			}, "admin", false);
+		},
 		/** {bookingId: note} for the signed-in teacher's own consultations. */
 		async teacherNotes(token) {
 			const s = await requireSession(token, "teacher");
@@ -20782,6 +20790,7 @@ var POSTS = {
 	teacherLogin: (b, a) => b.teacherLogin(a.teacherId, a.pin),
 	teacherSchedule: (b, a) => b.teacherSchedule(a.token),
 	teacherSetStatus: (b, a) => b.teacherSetStatus(a.token, a.bookingId, a.status),
+	teacherBook: (b, a) => b.teacherBook(a.token, bookArgs(a)),
 	teacherNotes: (b, a) => b.teacherNotes(a.token),
 	teacherSetNote: (b, a) => b.teacherSetNote(a.token, a.bookingId, a.note),
 	logout: (b, a) => b.logout(a.token),

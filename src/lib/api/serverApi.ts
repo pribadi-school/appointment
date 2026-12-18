@@ -92,6 +92,7 @@ export function createServerApi(base: string): Api {
     teacherLogin: (teacherId, pin) => post('teacherLogin', { teacherId, pin }),
     teacherSchedule: (token) => post<Booking[]>('teacherSchedule', { token }),
     teacherSetStatus: (token, bookingId, status) => post('teacherSetStatus', { token, bookingId, status }),
+    teacherBook: (token, i) => post('teacherBook', { ...i, token }),
     teacherNotes: (token) => post<Record<string, string>>('teacherNotes', { token }),
     teacherSetNote: (token, bookingId, note) => post('teacherSetNote', { token, bookingId, note }),
     logout: (token) => post('logout', { token }),

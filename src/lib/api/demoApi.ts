@@ -306,6 +306,14 @@ export function createDemoApi(): Api {
       b.status = status;
       write(db, 'slots');
     },
+    async teacherBook(token, i) {
+      await wait();
+      const db = read();
+      const s = session(db, token, 'teacher');
+      const b = insertBooking(db, { ...i, teacherId: s.teacherId ?? '' }, 'admin');
+      write(db, 'slots');
+      return { id: b.id, code: b.code };
+    },
     async teacherNotes(token) {
       await wait(120);
       const db = read();

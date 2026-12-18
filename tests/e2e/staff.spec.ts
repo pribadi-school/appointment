@@ -49,7 +49,7 @@ test('admin: book a walk-in, block a break, export, edit a teacher, change setti
   await page.getByRole('button', { name: 'Edit: M. Raehan Baist Rizki, S.Pd.' }).click();
   await page.getByRole('dialog').getByLabel('Room', { exact: true }).fill('Room 204');
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Room 204')).toBeVisible();
+  await expect(page.getByText('Room 204').locator('visible=true')).toBeVisible();
 
   // Close SMP–SMA booking from settings (SD stays open); the parent pages then say so.
   await page.getByRole('tab', { name: 'Event settings' }).click();

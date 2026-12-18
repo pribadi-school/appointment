@@ -543,6 +543,12 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       await bump(pool, 'slots');
     },
 
+    /** A teacher books one of their own free times for a parent (like an admin walk-in: phone optional, any time). */
+    async teacherBook(token: unknown, a: BookArgs) {
+      const s = await requireSession(token, 'teacher');
+      return insertBooking({ ...a, teacherId: s.teacher_id ?? '' }, 'admin', false);
+    },
+
     /** {bookingId: note} for the signed-in teacher's own consultations. */
     async teacherNotes(token: unknown) {
       const s = await requireSession(token, 'teacher');

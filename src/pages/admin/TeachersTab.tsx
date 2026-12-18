@@ -12,6 +12,7 @@ import { avatarText, classLabel } from '../../lib/teachers';
 import { OwnScheduleFields, OwnSchedulePreview } from './OwnSchedule';
 import { CLASSES, SD_CLASSES, type Level, type Teacher } from '../../lib/types';
 import { useAdmin } from './AdminPage';
+import { TeachersTable } from './TeachersTable';
 
 const NEW: Teacher = {
   id: '',
@@ -89,7 +90,7 @@ export function TeachersTab() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:hidden">
         {list.map((x) => (
           <Card key={x.id} className={cx('flex items-start gap-3.5 p-4 shadow-card', !x.available && 'bg-surface-page')}>
             <Avatar text={avatarText(x)} muted={!x.available} size="lg" tone={x.level === 'sd' ? 'amber' : toneFor(x.name)} />
@@ -125,6 +126,11 @@ export function TeachersTab() {
             </button>
           </Card>
         ))}
+      </div>
+
+      {/* Wide screens: a table with quick day switches. */}
+      <div className="hidden lg:block">
+        <TeachersTable list={list} onEdit={setEditing} />
       </div>
 
       {editing && <TeacherSheet teacher={editing} onClose={() => setEditing(null)} />}

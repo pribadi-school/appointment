@@ -6,11 +6,12 @@
  * by this teacher and the admin only, never by parents.
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Ban, CalendarCheck, CalendarDays, Check, ChevronDown, Clock, LogOut, MapPin, MessageCircle, NotebookPen, Search, UserX } from 'lucide-react';
+import { Ban, CalendarCheck, Plus, CalendarDays, Check, ChevronDown, Clock, LogOut, MapPin, MessageCircle, NotebookPen, Search, UserX } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
+import { classesFor } from '../lib/types';
 import { Header } from '../components/Header';
 import { useToast } from '../components/Toast';
-import { Avatar, Button, Field, Notice, PulseDot, Skeleton, StatusPill, cx, toneFor } from '../components/ui';
+import { Avatar, Button, Field, Notice, PulseDot, SelectField, Skeleton, StatusPill, cx, toneFor } from '../components/ui';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useLive, useNow } from '../lib/live';
@@ -19,7 +20,8 @@ import { KEYS, load, save } from '../lib/storage';
 import { avatarText, classLabel } from '../lib/teachers';
 import { breakOf, fmtDate, fmtRange, jakartaDate, teacherMinutes, teacherSchedule, teacherSlots } from '../lib/time';
 import { BreakMarker, breakBetween } from '../components/BreakMarker';
-import { errorCode, type Booking, type ErrorCode, type Session } from '../lib/types';
+import { DayTabs, defaultDay } from '../components/DayTabs';
+import { errorCode, type Booking, type ErrorCode, type Session, type Teacher } from '../lib/types';
 import { waLink } from '../lib/whatsapp';
 
 export default function TeacherPage() {
@@ -79,11 +81,15 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
       <main className="mx-auto max-w-md px-4 pt-8 pb-16 md:max-w-[980px] md:pt-16">
         <div className="md:grid md:grid-cols-[1.1fr_1fr] md:overflow-hidden md:rounded-hero md:bg-surface md:shadow-float">
         {/* Blue side panel (design T1), decorative; wide screens only. */}
-        <div aria-hidden className="relative hidden min-h-[420px] overflow-hidden bg-action md:block">
-          <div className="absolute -top-16 -right-16 size-[260px] rounded-full bg-hero-circle" />
-          <div className="absolute top-12 left-10 size-[72px] rotate-[-10deg] rounded-[20px] bg-highlight" />
-          <div className="absolute top-[110px] left-[140px] size-10 rounded-full bg-live" />
-          <div className="absolute right-6 bottom-40 size-14 rotate-[20deg] rounded-[16px] bg-confetti-violet" />
+        <div className="relative hidden min-h-[420px] overflow-hidden bg-action md:flex md:flex-col md:justify-end">
+          <div aria-hidden className="absolute -top-16 -right-16 size-[260px] rounded-full bg-hero-circle" />
+          <div aria-hidden className="absolute top-12 left-10 size-[72px] rotate-[-10deg] rounded-[20px] bg-highlight" />
+          <div aria-hidden className="absolute top-[110px] left-[140px] size-10 rounded-full bg-live" />
+          <div aria-hidden className="absolute right-6 bottom-40 size-14 rotate-[20deg] rounded-[16px] bg-confetti-violet" />
+          <div className="relative p-10">
+            <p className="text-[28px] leading-tight font-extrabold text-on-primary">{t('tv_welcome')}</p>
+            <p className="mt-2 max-w-[260px] text-[15px] leading-[22px] text-on-hero-soft">{t('tv_welcomeSub')}</p>
+          </div>
         </div>
         <div className="md:p-10">
         <h1 className="text-2xl font-extrabold md:text-[28px]">{t('tv_title')}</h1>
@@ -189,6 +195,7 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
   // Private notes per booking (this teacher + admin only).
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [noteFor, setNoteFor] = useState<Booking | null>(null);
+  const [bookAt, setBookAt] = useState<number | null>(null);
   const [savingNote, setSavingNote] = useState(false);
   const saveNote = async (id: string, text: string) => {
     setSavingNote(true);
@@ -244,8 +251,13 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
   const starts = useMemo(() => (settings && teacher ? teacherSlots(settings, teacher) : []), [settings, teacher]);
   const minutesAt = (s: number) => (settings && teacher ? teacherMinutes(settings, teacher, s) : 10);
   const current = starts.findIndex((s) => now >= s && now < s + minutesAt(s) * 60_000);
-  const dayCount = new Set(starts.map(jakartaDate)).size;
+  const dates = useMemo(() => [...new Set(starts.map(jakartaDate))], [starts]);
+  const dayCount = dates.length;
+  // One day at a time (tabs); starts on today, else the next day.
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const shownDay = pickedDay && dates.includes(pickedDay) ? pickedDay : dates.length ? defaultDay(dates, jakartaDate(now)) : null;
   const byStart = useMemo(() => new Map((bookings ?? []).map((b) => [b.slotStart, b])), [bookings]);
+  const rows = useMemo(() => starts.map((s, i) => ({ s, i })).filter((r) => !shownDay || jakartaDate(r.s) === shownDay), [starts, shownDay]);
 
   useEffect(() => {
     if (bookings && !scrolled.current && currentRow.current) {
@@ -274,7 +286,9 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
   return (
     <div className="min-h-dvh">
       <Header title={t('nav_teacher')} />
-      <main className="mx-auto max-w-3xl px-4 pt-5 pb-16">
+      <main className="mx-auto max-w-3xl px-4 pt-5 pb-16 lg:grid lg:max-w-6xl lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-8 xl:px-8">
+        {/* Wide screens: your card and numbers stay on the left while the day's list scrolls on the right. */}
+        <div className="lg:sticky lg:top-20">
         {/* Blue teacher card (design T2). */}
         <section className="relative mb-4 overflow-hidden rounded-[24px] bg-action p-5 text-on-primary">
           <div aria-hidden className="absolute -top-20 -right-16 size-[200px] rounded-full bg-hero-circle" />
@@ -298,7 +312,7 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
         </section>
 
         {bookings && settings && (
-          <div className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:mb-0 lg:grid-cols-2">
             {[
               { label: t('a_stat_booked'), value: real.length, tone: 'bg-tone-blue text-on-tone-blue', icon: CalendarCheck },
               { label: t('a_stat_done'), value: real.filter((b) => b.status === 'done').length, tone: 'bg-tone-green text-on-tone-green', icon: Check },
@@ -316,6 +330,9 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
           </div>
         )}
 
+        </div>
+
+        <div className="min-w-0">
         {error && <Notice tone="error" action={<Button size="sm" variant="ghost" onClick={fetchSchedule}>{t('retry')}</Button>}>{errorText(error)}</Notice>}
 
         {!bookings || !settings ? (
@@ -323,8 +340,12 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
             {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-16 rounded-lg" />)}
           </div>
         ) : (
+          <>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            {shownDay && <DayTabs dates={dates} value={shownDay} onChange={setPickedDay} className="w-full sm:w-auto" />}
+          </div>
           <ol className="space-y-2">
-            {starts.map((s, i) => {
+            {rows.map(({ s, i }, k) => {
               const b = byStart.get(s);
               const isNow = i === current;
               const minutes = minutesAt(s);
@@ -332,16 +353,16 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
               const day = jakartaDate(s);
               const brk = settings && teacher ? breakOf(teacherSchedule(settings, teacher, day)) : null;
               // Several days: a heading where each day starts.
-              const newDay = dayCount > 1 && (i === 0 || jakartaDate(starts[i - 1]) !== day);
+              const newDay = dayCount > 1 && (k === 0 || jakartaDate(rows[k - 1].s) !== day);
               return (
                 <Fragment key={s}>
                 {newDay && (
-                  <li className={cx('flex items-center gap-2 px-1 pb-1 text-base font-extrabold text-foreground', i > 0 && 'pt-4')}>
+                  <li className={cx('flex items-center gap-2 px-1 pb-1 text-base font-extrabold text-foreground', k > 0 && 'pt-4')}>
                     <CalendarDays className="size-[18px] text-on-tone-amber" aria-hidden />
                     <h2>{fmtDate(day, lang)}</h2>
                   </li>
                 )}
-                {breakBetween(brk, starts[i - 1], s) && brk && (
+                {breakBetween(brk, rows[k - 1]?.s, s) && brk && (
                   <li>
                     <BreakMarker range={brk} />
                   </li>
@@ -350,13 +371,14 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                   ref={isNow ? currentRow : undefined}
                   aria-current={isNow ? 'time' : undefined}
                   className={cx(
-                    'flex items-start gap-3 border bg-surface transition-colors duration-150',
+                    'flex items-center gap-3 border bg-surface transition-colors duration-150',
                     b?.kind === 'booking' ? 'rounded-[20px] p-3.5 shadow-card' : 'rounded-control px-3.5 py-2.5',
+                    !b && 'group relative hover:border-action hover:bg-action-tint/50',
                     isNow ? 'border-2 border-live ring-4 ring-tone-teal' : 'border-border',
                     past && !isNow && 'opacity-75',
                   )}
                 >
-                  <div className={cx('w-[66px] shrink-0', b?.kind === 'booking' ? 'rounded-xl bg-action-tint py-2 text-center' : 'pt-0.5')}>
+                  <div className={cx('w-[66px] shrink-0', b?.kind === 'booking' ? 'rounded-xl bg-action-tint py-2 text-center' : '')}>
                     <p className={cx('font-extrabold tabular-nums', b?.kind === 'booking' ? 'text-lg' : 'text-base', isNow ? 'text-foreground' : 'text-action-strong')}>{fmtRange(s, minutes).split(' – ')[0]}</p>
                     {b?.kind === 'booking' && <p className="text-[11px] font-semibold text-muted-foreground tabular-nums">– {fmtRange(s, minutes).split(' – ')[1]}</p>}
                     {isNow && (
@@ -367,7 +389,17 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                   </div>
                   <div className="min-w-0 flex-1">
                     {!b ? (
-                      <p className="pt-0.5 text-sm text-muted-foreground">{t('tv_free')}</p>
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-sm text-muted-foreground">{t('tv_free')}</p>
+                        {/* The whole row is the button; the + shows on hover (always faint on touch screens). */}
+                        <button
+                          type="button"
+                          onClick={() => setBookAt(s)}
+                          aria-label={`${t('tv_bookFree')}: ${fmtRange(s, minutes)}`}
+                          className="absolute inset-0 cursor-pointer rounded-control focus-visible:outline-2 focus-visible:outline-action"
+                        />
+                        <Plus aria-hidden className="size-5 text-action opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-60" />
+                      </div>
                     ) : b.kind === 'blocked' ? (
                       <p className="flex items-center gap-1.5 pt-0.5 text-sm font-semibold text-muted-foreground">
                         <Ban className="size-4" aria-hidden />
@@ -375,7 +407,8 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                         {b.note ? ` · ${b.note}` : ''}
                       </p>
                     ) : (
-                      <>
+                      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-x-6">
+                        <div>
                         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-extrabold text-foreground">
                           {b.childName}
                           <span className="rounded-md bg-tone-violet px-1.5 py-0.5 text-[11px] font-extrabold text-on-tone-violet">{classLabel(b.childClass, t)}</span>
@@ -389,7 +422,8 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                         ) : (
                           <p className="mt-1 text-sm text-muted-foreground">{t('tv_noPhone')}</p>
                         )}
-                        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2 lg:mt-0 lg:justify-end">
                           {b.status === 'booked' ? (
                             <>
                               <Button size="sm" variant="whatsapp" onClick={() => setStatus(b, 'done')} disabled={pending === b.id} icon={<Check className="size-4" aria-hidden />}>
@@ -415,12 +449,12 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
                           <button
                             type="button"
                             onClick={() => setNoteFor(b)}
-                            className="mt-2.5 block w-full rounded-xl border border-transparent bg-highlight-tint px-3 py-2 text-left text-sm whitespace-pre-line text-foreground transition-colors duration-150 hover:border-action"
+                            className="mt-2.5 block w-full rounded-xl border border-transparent bg-highlight-tint px-3 py-2 text-left text-sm whitespace-pre-line text-foreground transition-colors duration-150 hover:border-action lg:col-span-2"
                           >
                             {notes[b.id]}
                           </button>
                         )}
-                      </>
+                      </div>
                     )}
                   </div>
                 </li>
@@ -428,12 +462,69 @@ function TeacherSchedule({ session, onSignOut }: { session: Session; onSignOut: 
               );
             })}
           </ol>
+          </>
         )}
+        </div>
       </main>
+      {bookAt !== null && teacher && (
+        <BookSheet
+          teacher={teacher}
+          slotStart={bookAt}
+          minutes={minutesAt(bookAt)}
+          token={session.token}
+          onClose={() => setBookAt(null)}
+          onBooked={() => {
+            setBookAt(null);
+            fetchSchedule();
+          }}
+        />
+      )}
       {noteFor && (
         <NoteSheet booking={noteFor} initial={notes[noteFor.id] ?? ''} saving={savingNote} onSave={(text) => saveNote(noteFor.id, text)} onClose={() => setNoteFor(null)} />
       )}
     </div>
+  );
+}
+
+/** Book a free time of your own for a parent (a walk-in: phone is optional). */
+function BookSheet({ teacher, slotStart, minutes, token, onClose, onBooked }: { teacher: Teacher; slotStart: number; minutes: number; token: string; onClose: () => void; onBooked: () => void }) {
+  const { t, lang, errorText } = useI18n();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ parentName: '', childName: '', childClass: teacher.level === 'sd' ? (teacher.homeroomClass ?? '1') : '7A', phone: '' });
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.teacherBook(token, { ...form, teacherId: teacher.id, slotStart, lang });
+      toast(t('done_title'), 'success');
+      onBooked();
+    } catch (err) {
+      toast(errorText(errorCode(err)), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <BottomSheet open onClose={onClose} title={`${t('tv_bookFree')} · ${fmtRange(slotStart, minutes)}`}>
+      <form className="space-y-4" onSubmit={submit}>
+        <p className="text-sm text-muted-foreground">{fmtDate(jakartaDate(slotStart), lang)}</p>
+        <Field label={t('a_col_parent')} value={form.parentName} onChange={(e) => setForm({ ...form, parentName: e.target.value })} required />
+        <div className="grid grid-cols-[1fr_96px] gap-3">
+          <Field label={t('f_childName')} value={form.childName} onChange={(e) => setForm({ ...form, childName: e.target.value })} required />
+          <SelectField
+            label={t('a_col_class')}
+            value={form.childClass}
+            onChange={(v) => setForm({ ...form, childClass: v })}
+            options={classesFor(teacher.level).map((c) => ({ value: c, label: classLabel(c, t) }))}
+          />
+        </div>
+        <Field label={`${t('f_phone')} (${t('optional')})`} type="tel" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        <Button type="submit" block loading={busy} disabled={form.parentName.trim().length < 2 || form.childName.trim().length < 2}>
+          {t('c_bookNow')}
+        </Button>
+      </form>
+    </BottomSheet>
   );
 }
 

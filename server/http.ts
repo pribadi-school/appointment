@@ -42,6 +42,7 @@ const POSTS: Record<string, Handler> = {
   teacherLogin: (b, a) => b.teacherLogin(a.teacherId, a.pin),
   teacherSchedule: (b, a) => b.teacherSchedule(a.token),
   teacherSetStatus: (b, a) => b.teacherSetStatus(a.token, a.bookingId, a.status),
+  teacherBook: (b, a) => b.teacherBook(a.token, bookArgs(a)),
   teacherNotes: (b, a) => b.teacherNotes(a.token),
   teacherSetNote: (b, a) => b.teacherSetNote(a.token, a.bookingId, a.note),
   logout: (b, a) => b.logout(a.token),

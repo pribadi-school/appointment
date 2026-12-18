@@ -739,6 +739,22 @@ describe('teacher and admin sessions', () => {
     expect(await outcome(db.api.teacherSetStatus(t.token, b.id, 'weird' as never))).toBe('INVALID_INPUT');
   });
 
+  it('a teacher can book only their own free times for a parent', async () => {
+    await db.backend.setTeacherPin('13579246');
+    const ta = await tLogin(teacherA, '13579246');
+    const args = { teacherId: teacherB, slotStart: at('09:00'), parentName: 'Ibu Rina', childName: 'Aisyah', childClass: '8B', phone: '081234567890', lang: 'en' as const };
+    expect(await outcome(db.api.teacherBook(ta.token, args))).toBe('OK'); // teacherId in the request is ignored
+    const rowsA = await q<{ teacher_id: string }>('SELECT teacher_id FROM bookings');
+    expect(rowsA.map((r) => r.teacher_id)).toEqual([teacherA]);
+    expect(await outcome(db.api.teacherBook(ta.token, { ...args, childName: 'Salma', phone: '081299900077' }))).toBe('SLOT_TAKEN');
+    expect(await outcome(db.api.teacherBook(ta.token, { ...args, slotStart: at('09:05'), phone: '' }))).toBe('INVALID_SLOT');
+    expect(await outcome(db.api.teacherBook('not-a-token', args))).toBe('SESSION_EXPIRED');
+    // Works while booking is closed for parents.
+    await q('UPDATE settings SET booking_open = 0');
+    expect(await outcome(book(teacherA, at('09:10'), '081299900078', 'Salma'))).toBe('BOOKING_CLOSED');
+    expect(await outcome(db.api.teacherBook(ta.token, { ...args, slotStart: at('09:10'), childName: 'Salma', phone: '081299900078' }))).toBe('OK');
+  });
+
   it('teacher notes: own teacher + admin only; parents never get them; bookings untouched', async () => {
     await db.backend.setTeacherPin('13579246');
     const ta = await tLogin(teacherA, '13579246');

@@ -44,6 +44,8 @@ export interface Api {
   /** Name + the PIN shared by all teachers. */
   teacherLogin(teacherId: string, pin: string): Promise<Session>;
   teacherSchedule(token: string): Promise<Booking[]>;
+  /** Book one of your own free times for a parent (teacherId is ignored: it is you). */
+  teacherBook(token: string, input: BookInput): Promise<{ id: string; code: string }>;
   teacherSetStatus(token: string, bookingId: string, status: Booking['status']): Promise<void>;
   /** The teacher's private notes: { bookingId: note } for their own consultations. */
   teacherNotes(token: string): Promise<Record<string, string>>;

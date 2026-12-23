@@ -19,6 +19,7 @@ import { childKey, firstNameKey, normalizePhone } from '../src/lib/phone.ts';
 import { homeroomIds, homeroomOfOtherClass, parentClash } from '../src/lib/rules.ts';
 import { teacherMinutes, teacherSlots, type OwnSchedule } from '../src/lib/time.ts';
 import type { Booking, BusySlot, EventDay, Level, PublicSlot, Settings, Teacher } from '../src/lib/types.ts';
+import { namesInRow, plainName } from './names.ts';
 import { duplicateKey, exec, one, parentLockName, rows, tx, type Conn, type Pool, type Row } from './db.ts';
 
 export class ApiError extends Error {
@@ -576,6 +577,42 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
 
     async logout(token: unknown) {
       await pool.query('DELETE FROM sessions WHERE token = ?', [str(token)]);
+    },
+
+    // ----------------------------------------------- school sign-in (Synapse)
+    // Only server/synapse.ts calls these, after Synapse has proved the email.
+    // They are not in http.ts's POSTS, so a browser can't call them.
+    async teachersByEmail(email: string) {
+      return rows<{ id: string; name: string }>(
+        pool,
+        'SELECT t.id, t.name FROM teacher_emails e JOIN teachers t ON t.id = e.teacher_id WHERE e.email = ? ORDER BY t.level, t.sort_order',
+        [email],
+      );
+    },
+
+    async ssoTeacher(email: string, teacherId: string) {
+      if (!(await one(pool, 'SELECT 1 FROM teacher_emails WHERE email = ? AND teacher_id = ?', [email, teacherId]))) fail('NOT_FOUND');
+      return newSession('teacher', teacherId, 18);
+    },
+
+    ssoAdmin: () => newSession('admin', null, 12),
+
+    /** Link school emails to teacher rows by name (titles ignored). Safe to run again. */
+    async linkTeacherEmails(people: { name: string; email: string }[]) {
+      const byName = new Map(people.filter((p) => p.email).map((p) => [plainName(p.name), p.email.trim().toLowerCase()]));
+      let linked = 0;
+      const unmatched: string[] = [];
+      for (const t of await rows<{ id: string; name: string }>(pool, 'SELECT id, name FROM teachers')) {
+        for (const n of namesInRow(t.name)) {
+          const email = byName.get(n);
+          if (!email) unmatched.push(n);
+          else {
+            await pool.query('INSERT IGNORE INTO teacher_emails (email, teacher_id) VALUES (?, ?)', [email, t.id]);
+            linked++;
+          }
+        }
+      }
+      return { linked, unmatched };
     },
 
     // ----------------------------------------------------------- admin

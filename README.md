@@ -1,5 +1,12 @@
 # Parent–Teacher Consultation booking
 
+## Sign in with school account (Synapse)
+
+Teachers and admins can sign in with their school account through Synapse; name + PIN and the
+admin password keep working, and parents are not affected. Set the `SYNAPSE_*` variables
+(see `.env.example`) on the Node.js app, then link school emails to teachers once:
+`node app.cjs teacher-emails staff.json` with `[{"name": "…", "email": "…"}]` (delete the file after).
+
 **SD–SMP–SMA Pribadi Depok · report card day (grades 1–12)**
 
 Parents book a short consultation slot with a teacher from their phone. They

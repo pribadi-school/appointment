@@ -195,6 +195,16 @@ export const MIGRATIONS: Step[][] = [
 
   // 10 — event days a teacher is off (comma-separated event_days ids; NULL = none)
   [addColumn('teachers', 'off_days', 'TEXT NULL')],
+
+  // 11 — school emails that may sign in as a teacher through Synapse
+  [
+    `CREATE TABLE IF NOT EXISTS teacher_emails (
+      email       VARCHAR(190) NOT NULL,
+      teacher_id  CHAR(36)     NOT NULL,
+      PRIMARY KEY (email, teacher_id),
+      CONSTRAINT teacher_emails_fk FOREIGN KEY (teacher_id) REFERENCES teachers (id) ON DELETE CASCADE
+    ) ${TABLE}`,
+  ],
 ];
 
 type OldSettings = {

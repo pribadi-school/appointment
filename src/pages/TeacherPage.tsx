@@ -10,6 +10,7 @@ import { Ban, CalendarCheck, Plus, CalendarDays, Check, ChevronDown, Clock, LogO
 import { BottomSheet } from '../components/BottomSheet';
 import { classesFor } from '../lib/types';
 import { Header } from '../components/Header';
+import { SchoolSignIn } from '../components/SchoolSignIn';
 import { useToast } from '../components/Toast';
 import { Avatar, Button, Field, Notice, PulseDot, SelectField, Skeleton, StatusPill, cx, toneFor } from '../components/ui';
 import { api } from '../lib/api';
@@ -38,7 +39,9 @@ export default function TeacherPage() {
     save(KEYS.teacherSession, null);
     setSession(null);
   }, [session]);
-  return session ? <TeacherSchedule session={session} onSignOut={signOut} /> : <TeacherLogin onSignIn={signIn} />;
+  // Coming back from the school sign-in replaces whoever was signed in on this device.
+  const fromSchool = new URLSearchParams(window.location.search).get('sso') === '1';
+  return session && !fromSchool ? <TeacherSchedule session={session} onSignOut={signOut} /> : <TeacherLogin onSignIn={signIn} />;
 }
 
 function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
@@ -94,6 +97,7 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
         <div className="md:p-10">
         <h1 className="text-2xl font-extrabold md:text-[28px]">{t('tv_title')}</h1>
         <p className="mt-1 mb-6 text-sm leading-[21px] text-muted-foreground">{t('tv_intro')}</p>
+        <SchoolSignIn as="teacher" onSignIn={onSignIn} />
         <form onSubmit={submit} className="space-y-[18px]">
           <div>
             <span id="tname" className="mb-2 block text-sm font-bold text-foreground">

@@ -8,6 +8,9 @@
  *                                    PIN (TEACHER_PIN, only if none is set yet)
  *   node app.cjs admin-password      only (re)set the admin password
  *   node app.cjs teacher-pin         only (re)set the teacher PIN; signs teachers out
+ *   node app.cjs teacher-emails <file.json>
+ *                                    link school emails to teachers, for
+ *                                    signing in with a school account
  *   node app.cjs import <file.json> [--replace]
  *                                    load data exported from Supabase
  *                                    (npm run db:export-supabase)
@@ -25,6 +28,7 @@ import { importData } from './importData.ts';
 import { createHandler } from './http.ts';
 import { createBackend } from './logic.ts';
 import { applySchema, seedTeachers } from './schema.ts';
+import { createSynapse, synapseConfigFromEnv } from './synapse.ts';
 
 /** Minimal .env reader (KEY=value lines; never overrides real environment variables). */
 function loadEnvFile(file: string) {
@@ -42,8 +46,10 @@ const log = (msg: string, e?: unknown) => console.error(`[${new Date().toISOStri
 async function serve(pool: Pool, database: string) {
   const applied = await applySchema(pool);
   if (applied) console.log(`Database: applied ${applied} migration(s).`);
-  const handler = createHandler(createBackend(pool, database), log);
-  const server = createServer((req, res) => void handler(req, res));
+  const backend = createBackend(pool, database);
+  const handler = createHandler(backend, log);
+  const synapse = createSynapse(synapseConfigFromEnv(), backend, log);
+  const server = createServer((req, res) => void synapse(req, res).then(async (done) => { if (!done) await handler(req, res); }));
   const port = Number(process.env.PORT || 3001);
   // Passenger (cPanel) passes its own PORT / socket; locally this is 3001.
   server.listen(port, () => console.log(`API listening on ${port}`));
@@ -96,7 +102,13 @@ async function main() {
       if (!file) throw new Error('Usage: import <file.json> [--replace]');
       const r = await importData(pool, JSON.parse(readFileSync(resolve(file), 'utf8')), rest.includes('--replace'));
       console.log(`Imported settings, ${r.teachers} teachers, ${r.bookings} bookings, ${r.notes} notes and ${r.secrets} secrets.`);
-    } else throw new Error(`Unknown command "${cmd}". Use: serve, setup, admin-password, teacher-pin, import.`);
+    } else if (cmd === 'teacher-emails') {
+      const file = rest[0];
+      if (!file) throw new Error('Usage: teacher-emails <file.json>  ([{"name": "…", "email": "…"}])');
+      await applySchema(pool);
+      const r = await createBackend(pool, cfg.database).linkTeacherEmails(JSON.parse(readFileSync(resolve(file), 'utf8')));
+      console.log(`Linked ${r.linked} names. No email found for: ${r.unmatched.join(', ') || 'nobody'}.`);
+    } else throw new Error(`Unknown command "${cmd}". Use: serve, setup, admin-password, teacher-pin, teacher-emails, import.`);
     console.log('Done ✔');
   } catch (e) {
     console.error('Failed:', (e as Error).message);

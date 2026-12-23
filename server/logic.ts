@@ -748,12 +748,22 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
         slot_count: slotCount, day_start: dayStart, slot_minutes: slotMinutes,
         ...(offDays === null ? {} : { off_days: offDays.join(',') || null }),
       };
+      // Left out (the quick switches in the table) = keep the linked emails; blank = remove them.
+      const typed = (t as { email?: unknown }).email;
+      const emails = typed === undefined ? null : [...new Set(str(typed).toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+      if (emails && (emails.length > 5 || emails.some((e) => e.length > 190 || !/^[^@]+@pribadidepok\.sch\.id$/.test(e)))) fail('INVALID_INPUT');
+      const linkEmails = async (c: Parameters<Parameters<typeof tx>[1]>[0], teacherId: string) => {
+        if (!emails) return;
+        await c.query('DELETE FROM teacher_emails WHERE teacher_id = ?', [teacherId]);
+        for (const e of emails) await c.query('INSERT INTO teacher_emails (email, teacher_id) VALUES (?, ?)', [e, teacherId]);
+      };
       const id = str(t.id) || null;
       const out = await tx(pool, async (c) => {
         if (!id) {
           const newId = randomUUID();
           const order = sortOrder ?? Number((await one<{ n: number }>(c, 'SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM teachers'))!.n);
           await c.query('INSERT INTO teachers SET ?', [{ ...values, id: newId, sort_order: order, created_at: sqlTime(clock()) }]);
+          await linkEmails(c, newId);
           return newId;
         }
         const s = await loadSettings(c, 'LOCK IN SHARE MODE');
@@ -766,6 +776,7 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
         const mine = await rows<BookingRow>(c, 'SELECT slot_start, kind, child_class FROM bookings WHERE teacher_id = ?', [id]);
         if (mine.some((b) => !teacherSlotOk(s, grid, fromSqlTime(b.slot_start)) || (b.kind === 'booking' && !classFitsLevel(b.child_class, level))))
           fail('SCHEDULE_CONFLICT'); // rolls back the update
+        await linkEmails(c, id);
         return id;
       });
       await bump(pool, 'teachers');

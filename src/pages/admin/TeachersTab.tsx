@@ -43,7 +43,7 @@ export function TeachersTab() {
   const [emails, setEmails] = useState<Record<string, string>>({});
   useEffect(() => {
     api.adminTeacherEmails(token).then(setEmails, () => setEmails({}));
-  }, [token, teachers.length]);
+  }, [token, teachers]);
 
   const list = useMemo(
     () =>
@@ -139,13 +139,17 @@ export function TeachersTab() {
         <TeachersTable list={list} emails={emails} onEdit={setEditing} />
       </div>
 
-      {editing && <TeacherSheet teacher={editing} onClose={() => setEditing(null)} />}
+      {editing && <TeacherSheet teacher={editing} currentEmail={emails[editing.id] ?? ''} onClose={() => setEditing(null)} />}
       {rooms && <RoomsSheet onClose={() => setRooms(false)} />}
     </>
   );
 }
 
-function TeacherSheet({ teacher, onClose }: { teacher: Teacher; onClose: () => void }) {
+function TeacherSheet({ teacher, onClose, currentEmail }: { teacher: Teacher; onClose: () => void ; currentEmail: string }) {
+  // null until edited, so a list that is still loading is never saved as blank.
+  const [typed, setTyped] = useState<string | null>(null);
+  const email = typed ?? currentEmail;
+  const emailBad = (typed ?? '').split(/[\s,;]+/).filter(Boolean).some((e) => !/^[^@]+@pribadidepok\.sch\.id$/i.test(e));
   const { t, lang } = useI18n();
   const { settings } = useLive();
   const { token, bookings, run } = useAdmin();
@@ -174,7 +178,7 @@ function TeacherSheet({ teacher, onClose }: { teacher: Teacher; onClose: () => v
 
   const saveTeacher = async () => {
     setBusy(true);
-    const ok = await run(() => api.adminSaveTeacher(token, { ...f, id: f.id || undefined }), t('saved'));
+    const ok = await run(() => api.adminSaveTeacher(token, { ...f, id: f.id || undefined, email: typed ?? undefined }), t('saved'));
     setBusy(false);
     if (ok) onClose();
   };
@@ -186,7 +190,7 @@ function TeacherSheet({ teacher, onClose }: { teacher: Teacher; onClose: () => v
       size="lg"
       title={isNew ? t('a_addTeacher') : t('a_editTeacher')}
       footer={
-        <Button block loading={busy} disabled={f.name.trim().length < 2 || (sd && !f.homeroomClass)} onClick={saveTeacher}>
+        <Button block loading={busy} disabled={f.name.trim().length < 2 || (sd && !f.homeroomClass) || emailBad} onClick={saveTeacher}>
           {t('save')}
         </Button>
       }
@@ -205,6 +209,10 @@ function TeacherSheet({ teacher, onClose }: { teacher: Teacher; onClose: () => v
           />
         </div>
         <Field label={t(sd ? 'a_t_nameSd' : 'a_t_name')} value={f.name} onChange={(e) => set('name', e.target.value)} />
+        <div>
+          <Field label={t('a_t_email')} type="email" multiple autoCapitalize="none" value={email} onChange={(e) => setTyped(e.target.value)} />
+          <p className={cx('mt-1.5 text-sm', emailBad ? 'text-status-taken-fg' : 'text-muted-foreground')}>{t(emailBad ? 'a_t_emailBad' : 'a_t_emailHint')}</p>
+        </div>
         {sd ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <SelectField

@@ -65,7 +65,7 @@ export interface Api {
   adminCancel(token: string, bookingId: string): Promise<void>;
   adminSetStatus(token: string, bookingId: string, status: Booking['status']): Promise<void>;
   adminBlock(token: string, teacherId: string, slotStart: number, note: string): Promise<void>;
-  adminSaveTeacher(token: string, teacher: Partial<Teacher> & { name: string }): Promise<string>;
+  adminSaveTeacher(token: string, teacher: Partial<Teacher> & { name: string; email?: string }): Promise<string>;
   adminSetRoomForSubject(token: string, subject: string | null, room: string): Promise<number>;
   adminDeleteTeacher(token: string, teacherId: string): Promise<void>;
   /** Save one level from Event settings (booking switch, days, SLC times). Bookings move with a day's date. */

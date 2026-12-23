@@ -87,6 +87,16 @@ describe('school sign-in', () => {
     const emails = await db.api.adminTeacherEmails(data.session.token);
     expect(Object.values(emails).join(' ')).toContain('dua@pribadidepok.sch.id');
     await expect(db.api.adminTeacherEmails('not-a-session')).rejects.toThrow();
+    const tk = data.session.token;
+    const mine = { id: await db.api.adminSaveTeacher(tk, { name: 'Guru Baru', level: 'smp_sma', grades: [], offDays: [], email: 'Baru@pribadidepok.sch.id' }) };
+    expect((await db.api.adminTeacherEmails(tk))[mine.id]).toBe('baru@pribadidepok.sch.id');
+    const teacher = (await db.api.getTeachers()).find((x) => x.id === mine.id)!;
+    await db.api.adminSaveTeacher(tk, teacher);
+    expect((await db.api.adminTeacherEmails(tk))[mine.id]).toBe('baru@pribadidepok.sch.id');
+    await expect(db.api.adminSaveTeacher(tk, { ...teacher, email: 'x@gmail.com' })).rejects.toThrow();
+    await db.api.adminSaveTeacher(tk, { ...teacher, email: '' });
+    expect((await db.api.adminTeacherEmails(tk))[mine.id]).toBeUndefined();
+    await db.api.adminDeleteTeacher(tk, mine.id);
     expect(JSON.stringify(await db.api.getTeachers())).not.toContain('@pribadidepok');
   });
 

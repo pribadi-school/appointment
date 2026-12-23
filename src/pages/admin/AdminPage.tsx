@@ -6,7 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from 'react';
 import { CalendarCog, LayoutGrid, List, LogOut, QrCode, Users } from 'lucide-react';
 import { Header } from '../../components/Header';
-import { SchoolSignIn } from '../../components/SchoolSignIn';
+import { DEMO, SchoolSignIn } from '../../components/SchoolSignIn';
 import { useToast } from '../../components/Toast';
 import { Button, Field, Notice, cx } from '../../components/ui';
 import { api } from '../../lib/api';
@@ -76,13 +76,13 @@ function AdminLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
         <div className="sm:rounded-hero sm:bg-surface sm:p-9 sm:shadow-float">
         <h1 className="mb-6 text-2xl font-extrabold">{t('a_signInTitle')}</h1>
         <SchoolSignIn as="admin" onSignIn={onSignIn} />
-        <form onSubmit={submit} className="space-y-[18px]">
+        {DEMO && <form onSubmit={submit} className="space-y-[18px]">
           <Field label={t('a_password')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           {error && <Notice tone="error">{errorText(error)}</Notice>}
           <Button type="submit" block loading={busy} disabled={!password}>
             {t('a_signIn')}
           </Button>
-        </form>
+        </form>}
         </div>
       </main>
     </div>

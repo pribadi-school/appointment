@@ -39,7 +39,6 @@ const POSTS: Record<string, Handler> = {
   parentBookings: (b, a) => b.parentBookings(a.phone, a.childName),
   parentCancel: (b, a) => b.parentCancel(a.bookingId, a.phone, a.childName),
 
-  teacherLogin: (b, a) => b.teacherLogin(a.teacherId, a.pin),
   teacherSchedule: (b, a) => b.teacherSchedule(a.token),
   teacherSetStatus: (b, a) => b.teacherSetStatus(a.token, a.bookingId, a.status),
   teacherBook: (b, a) => b.teacherBook(a.token, bookArgs(a)),
@@ -47,7 +46,6 @@ const POSTS: Record<string, Handler> = {
   teacherSetNote: (b, a) => b.teacherSetNote(a.token, a.bookingId, a.note),
   logout: (b, a) => b.logout(a.token),
 
-  adminLogin: (b, a) => b.adminLogin(a.password),
   adminBookings: (b, a) => b.adminBookings(a.token),
   adminNotes: (b, a) => b.adminNotes(a.token),
   adminTeacherEmails: (b, a) => b.adminTeacherEmails(a.token),
@@ -60,8 +58,7 @@ const POSTS: Record<string, Handler> = {
   adminSetRoomForSubject: (b, a) => b.adminSetRoomForSubject(a.token, a.subject, a.room),
   adminDeleteTeacher: (b, a) => b.adminDeleteTeacher(a.token, a.teacherId),
   adminSaveLevel: (b, a) => b.adminSaveLevel(a.token, a.level, a.input),
-  adminMaintenance: (b, a) => b.adminMaintenance(a.token, a.password, a.action),
-  adminSetTeacherPin: (b, a) => b.adminSetTeacherPin(a.token, a.password, a.pin),
+  adminMaintenance: (b, a) => b.adminMaintenance(a.token, a.action),
 };
 
 const MAX_BODY = 64 * 1024;

@@ -38,7 +38,7 @@ const outcome = (p: Promise<unknown>) => p.then(() => 'OK', (e: Error) => e.mess
 const ADMIN_PW = 'correct horse';
 async function adminToken() {
   await db.backend.setAdminPassword(ADMIN_PW);
-  return (await db.api.adminLogin(ADMIN_PW)).token;
+  return (await db.backend.adminLogin(ADMIN_PW)).token;
 }
 /** One level as Event settings sends it; `patch` changes the day on the event date. */
 function levelInput(s: Settings, level: Level, patch: Partial<DayInput> = {}, extra: Partial<LevelInput> = {}): LevelInput {
@@ -696,8 +696,8 @@ describe('privacy: the public sees no names or phone numbers', () => {
       db.api.teacherSchedule(t), db.api.teacherNotes(t), db.api.teacherSetStatus(t, 'x', 'done'), db.api.teacherSetNote(t, 'x', 'n'),
       db.api.adminBookings(t), db.api.adminNotes(t), db.api.adminCancel(t, 'x'), db.api.adminSetStatus(t, 'x', 'done'),
       db.api.adminBlock(t, teacherA, at('09:00'), ''), db.api.adminDeleteTeacher(t, teacherA), db.api.adminSetRoomForSubject(t, null, 'X'),
-      db.api.adminMove(t, 'x', teacherA, at('09:00')), db.api.adminMaintenance(t, ADMIN_PW, 'clear_bookings'),
-      db.api.adminSetTeacherPin(t, ADMIN_PW, '1234'), db.api.adminSaveTeacher(t, { name: 'Hacker' }),
+      db.api.adminMove(t, 'x', teacherA, at('09:00')), db.api.adminMaintenance(t, '', 'clear_bookings'),
+      db.backend.adminSetTeacherPin(t, ADMIN_PW, '1234'), db.api.adminSaveTeacher(t, { name: 'Hacker' }),
       db.api.adminBook(t, { teacherId: teacherA, slotStart: at('09:00'), parentName: 'X Y', childName: 'X Y', childClass: '8B', phone: '', lang: 'en' }),
     ];
     const results = await Promise.all(calls.map(outcome));
@@ -711,13 +711,15 @@ describe('privacy: the public sees no names or phone numbers', () => {
       fetch(`${db.url}/${name}`, { method: 'POST', headers: { 'Content-Type': type }, body: JSON.stringify({ password: 'hacked-password' }) });
     expect((await post('setAdminPassword')).status).toBe(404);
     expect((await post('setTeacherPin')).status).toBe(404);
-    expect((await post('adminLogin', 'text/plain')).status).toBe(415);
+    expect((await post('adminBookings', 'text/plain')).status).toBe(415);
+    // School sign-in is the only way in: no PIN or password route exists.
+    for (const gone of ['adminLogin', 'teacherLogin', 'adminSetTeacherPin']) expect((await post(gone)).status).toBe(404);
     expect((await fetch(`${db.url}/health`)).status).toBe(200);
   });
 });
 
 describe('teacher and admin sessions', () => {
-  const tLogin = (teacherId: string, pin: string) => db.api.teacherLogin(teacherId, pin);
+  const tLogin = (teacherId: string, pin: string) => db.backend.teacherLogin(teacherId, pin);
 
   it('teacher login needs the shared PIN; schedule and Done marking', async () => {
     await q(`DELETE FROM secrets WHERE name = 'teacher_pin'`);
@@ -800,7 +802,7 @@ describe('teacher and admin sessions', () => {
     await db.backend.setTeacherPin('13579246');
     const admin = await adminToken();
     const teacher = await tLogin(teacherA, '13579246');
-    const set = (password: string, pin: string) => outcome(db.api.adminSetTeacherPin(admin, password, pin));
+    const set = (password: string, pin: string) => outcome(db.backend.adminSetTeacherPin(admin, password, pin));
 
     expect(await set('wrong', '55556666')).toBe('BAD_PASSWORD');
     expect(await set(ADMIN_PW, '12a4')).toBe('INVALID_PIN');
@@ -814,34 +816,33 @@ describe('teacher and admin sessions', () => {
 
   it('wrong admin password, expired and signed-out tokens are refused', async () => {
     const token = await adminToken();
-    expect(await outcome(db.api.adminLogin('nope'))).toBe('BAD_PASSWORD');
+    expect(await outcome(db.backend.adminLogin('nope'))).toBe('BAD_PASSWORD');
     await q('UPDATE sessions SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE token = ?', [token]);
     expect(await outcome(db.api.adminBookings(token))).toBe('SESSION_EXPIRED');
-    const fresh = (await db.api.adminLogin(ADMIN_PW)).token;
+    const fresh = (await db.backend.adminLogin(ADMIN_PW)).token;
     await db.api.logout(fresh);
     expect(await outcome(db.api.adminBookings(fresh))).toBe('SESSION_EXPIRED');
   });
 
-  it('maintenance needs the password again: sign everyone out, clear bookings', async () => {
+  it('maintenance: sign everyone out, clear bookings', async () => {
     await q('DELETE FROM sessions');
     const admin = await adminToken();
-    const other = (await db.api.adminLogin(ADMIN_PW)).token;
+    const other = (await db.backend.adminLogin(ADMIN_PW)).token;
     await db.backend.setTeacherPin('13579246');
     const teacher = await tLogin(teacherA, '13579246');
     await book(teacherA, at('09:00'), '081234567890');
-    const run = (password: string, action: string) => db.api.adminMaintenance(admin, password, action as never);
+    const run = (action: string) => db.api.adminMaintenance(admin, '', action as never);
 
-    expect(await outcome(run('wrong', 'clear_bookings'))).toBe('BAD_PASSWORD');
     expect(await db.api.getSlots()).toHaveLength(1);
 
-    expect(await run(ADMIN_PW, 'sign_out_teachers')).toBe(1);
+    expect(await run('sign_out_teachers')).toBe(1);
     expect(await outcome(db.api.teacherSchedule(teacher.token))).toBe('SESSION_EXPIRED');
 
-    expect(await run(ADMIN_PW, 'sign_out_all')).toBe(1);
+    expect(await run('sign_out_all')).toBe(1);
     expect(await outcome(db.api.adminBookings(other))).toBe('SESSION_EXPIRED');
     expect(await outcome(db.api.adminBookings(admin))).toBe('OK');
 
-    expect(await run(ADMIN_PW, 'clear_bookings')).toBe(1);
+    expect(await run('clear_bookings')).toBe(1);
     expect(await db.api.getSlots()).toHaveLength(0);
   });
 
@@ -924,7 +925,7 @@ describe('moving from Supabase', () => {
     expect(await importData(db.pool, file, true)).toEqual({ teachers: 1, bookings: 1, notes: 1, secrets: 1 });
 
     expect((await db.api.getTeachers()).map((t) => [t.id, t.grades, t.room])).toEqual([[tId, [7, 8], 'R1']]);
-    const token = (await db.api.adminLogin('old admin password')).token;
+    const token = (await db.backend.adminLogin('old admin password')).token;
     const [b] = await db.api.adminBookings(token);
     expect(b).toMatchObject({ id: bId, code: 'K7Q2M', slotStart: at('09:10'), lang: 'id', createdAt: Date.parse('2026-10-02T03:04:05.678Z') });
     expect((await db.api.adminNotes(token))[bId]).toBe('Imported note');

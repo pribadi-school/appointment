@@ -1,4 +1,5 @@
 /** Event settings: a tab per level (booking switch, days with their own times, SLC / grade times) and Other (teacher PIN, maintenance). */
+import { DEMO } from '../../components/SchoolSignIn';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { KeyRound, LogOut, RotateCcw, ShieldAlert, Trash2, Users } from 'lucide-react';
 import { BottomSheet } from '../../components/BottomSheet';
@@ -46,7 +47,7 @@ export function SettingsTab() {
       )}
       {section === 'other' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start">
-          <TeacherPinCard />
+          {DEMO && <TeacherPinCard />}
           <div className="space-y-5">
             <MaintenanceCard />
             {api.mode === 'demo' && (
@@ -280,16 +281,16 @@ function MaintenanceCard() {
             <p className="text-sm text-foreground">
               <span className="font-semibold">{t(action.label)}:</span> {t(action.hint)}
             </p>
-            <Field
+            {DEMO && <Field
               label={t('a_password')}
               type="password"
               autoComplete="current-password"
               autoFocus
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-            />
+            />}
             {error && <Notice tone="error">{errorText(error)}</Notice>}
-            <Button type="submit" block loading={busy} disabled={!password} variant={action.id === 'clear_bookings' ? 'danger' : 'primary'}>
+            <Button type="submit" block loading={busy} disabled={DEMO && !password} variant={action.id === 'clear_bookings' ? 'danger' : 'primary'}>
               {t('a_m_confirm')}
             </Button>
           </form>

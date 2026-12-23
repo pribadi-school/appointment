@@ -10,7 +10,7 @@ import { Ban, CalendarCheck, Plus, CalendarDays, Check, ChevronDown, Clock, LogO
 import { BottomSheet } from '../components/BottomSheet';
 import { classesFor } from '../lib/types';
 import { Header } from '../components/Header';
-import { SchoolSignIn } from '../components/SchoolSignIn';
+import { DEMO, SchoolSignIn } from '../components/SchoolSignIn';
 import { useToast } from '../components/Toast';
 import { Avatar, Button, Field, Notice, PulseDot, SelectField, Skeleton, StatusPill, cx, toneFor } from '../components/ui';
 import { api } from '../lib/api';
@@ -98,7 +98,7 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
         <h1 className="text-2xl font-extrabold md:text-[28px]">{t('tv_title')}</h1>
         <p className="mt-1 mb-6 text-sm leading-[21px] text-muted-foreground">{t('tv_intro')}</p>
         <SchoolSignIn as="teacher" onSignIn={onSignIn} />
-        <form onSubmit={submit} className="space-y-[18px]">
+        {DEMO && <form onSubmit={submit} className="space-y-[18px]">
           <div>
             <span id="tname" className="mb-2 block text-sm font-bold text-foreground">
               {t('tv_name')}
@@ -133,7 +133,7 @@ function TeacherLogin({ onSignIn }: { onSignIn: (s: Session) => void }) {
           <Button type="submit" block loading={busy} disabled={!teacherId || pin.length < 4}>
             {t('tv_signIn')}
           </Button>
-        </form>
+        </form>}
         </div>
         </div>
       </main>

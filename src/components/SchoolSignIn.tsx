@@ -10,6 +10,8 @@ import type { Session } from '../lib/types';
 import { Button, Notice } from './ui';
 
 const base = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+/** With a real server the school account is the only way in; PIN and password forms are for demo mode. */
+export const DEMO = !base;
 
 type Choice = { id: string; name: string };
 type Answer = { data?: { session?: Session; choose?: Choice[]; enabled?: boolean } };
@@ -17,7 +19,6 @@ type Answer = { data?: { session?: Session; choose?: Choice[]; enabled?: boolean
 export function SchoolSignIn({ as, onSignIn }: { as: 'teacher' | 'admin'; onSignIn: (s: Session) => void }) {
   const { t } = useI18n();
   const [sso] = useState(() => new URLSearchParams(window.location.search).get('sso'));
-  const [enabled, setEnabled] = useState(false);
   const [choose, setChoose] = useState<Choice[]>([]);
   const [failed, setFailed] = useState(sso === 'failed');
 
@@ -40,16 +41,12 @@ export function SchoolSignIn({ as, onSignIn }: { as: 'teacher' | 'admin'; onSign
 
   useEffect(() => {
     if (!base) return;
-    fetch(`${base}/auth/synapse/status`)
-      .then((r) => r.json() as Promise<Answer>)
-      .then((a) => setEnabled(!!a.data?.enabled))
-      .catch(() => {});
     if (sso === '1') void exchange();
     // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (!enabled) return null;
+  if (DEMO) return null;
   return (
     <div className="mb-6 space-y-3">
       {sso === 'unlinked' && <Notice tone="error">{t(as === 'admin' ? 'sso_notAdmin' : 'sso_unlinked')}</Notice>}
@@ -68,7 +65,6 @@ export function SchoolSignIn({ as, onSignIn }: { as: 'teacher' | 'admin'; onSign
           {t('sso_button')}
         </Button>
       )}
-      <p className="text-center text-xs text-muted-foreground">{t(as === 'admin' ? 'sso_orPassword' : 'sso_orPin')}</p>
     </div>
   );
 }

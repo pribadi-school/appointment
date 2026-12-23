@@ -895,9 +895,8 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
      *   sign_out_all       ends every session except this one
      *   clear_bookings     deletes ALL bookings and blocks (teachers and settings kept)
      */
-    async adminMaintenance(token: unknown, password: unknown, action: unknown) {
+    async adminMaintenance(token: unknown, action: unknown) {
       const s = await requireSession(token, 'admin');
-      await recheckAdminPassword(password);
       if (action === 'sign_out_teachers') return exec(pool, `DELETE FROM sessions WHERE role = 'teacher'`);
       if (action === 'sign_out_all') return exec(pool, 'DELETE FROM sessions WHERE token <> ?', [s.token]);
       if (action === 'clear_bookings') {

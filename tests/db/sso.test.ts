@@ -84,6 +84,10 @@ describe('school sign-in', () => {
     expect(to).toBe('/admin?sso=1');
     const { data } = await exchange(cookie, { as: 'admin' });
     await expect(db.api.adminBookings(data.session.token)).resolves.toEqual([]);
+    const emails = await db.api.adminTeacherEmails(data.session.token);
+    expect(Object.values(emails).join(' ')).toContain('dua@pribadidepok.sch.id');
+    await expect(db.api.adminTeacherEmails('not-a-session')).rejects.toThrow();
+    expect(JSON.stringify(await db.api.getTeachers())).not.toContain('@pribadidepok');
   });
 
   it('refuses unknown people, other domains and forged cookies', async () => {

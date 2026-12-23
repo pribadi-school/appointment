@@ -100,6 +100,7 @@ export function createServerApi(base: string): Api {
     adminLogin: (password) => post('adminLogin', { password }),
     adminBookings: (token) => post<Booking[]>('adminBookings', { token }),
     adminNotes: (token) => post<Record<string, string>>('adminNotes', { token }),
+    adminTeacherEmails: (token) => post<Record<string, string>>('adminTeacherEmails', { token }),
     adminBook: (token, i) => post('adminBook', { ...i, token }),
     adminMove: (token, bookingId, teacherId, slotStart) => post('adminMove', { token, bookingId, teacherId, slotStart }),
     adminCancel: (token, bookingId) => post('adminCancel', { token, bookingId }),

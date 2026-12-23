@@ -359,6 +359,11 @@ export function createDemoApi(): Api {
       session(db, token, 'admin');
       return [...db.bookings].sort((a, b) => a.slotStart - b.slotStart);
     },
+    async adminTeacherEmails(token) {
+      await wait();
+      session(read(), token, 'admin');
+      return {};
+    },
     async adminNotes(token) {
       await wait(120);
       const db = read();

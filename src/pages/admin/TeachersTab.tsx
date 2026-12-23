@@ -1,5 +1,5 @@
 /** Edit teachers (SMP–SMA) and SD classes, subjects, grades, rooms — no code needed. */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MapPin, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Avatar, Button, Card, Field, Segmented, SelectField, StatusPill, Switch, cx, toneFor } from '../../components/ui';
@@ -39,12 +39,17 @@ export function TeachersTab() {
   const [editing, setEditing] = useState<Teacher | null>(null);
   const [rooms, setRooms] = useState(false);
   const [level, setLevel] = useState<'all' | Level>('all');
+  const { token } = useAdmin();
+  const [emails, setEmails] = useState<Record<string, string>>({});
+  useEffect(() => {
+    api.adminTeacherEmails(token).then(setEmails, () => setEmails({}));
+  }, [token, teachers.length]);
 
   const list = useMemo(
     () =>
       [...teachers]
         .filter((x) => level === 'all' || x.level === level)
-        .filter((x) => !q || `${x.name} ${x.subject ?? ''} ${x.room ?? ''}`.toLowerCase().includes(q.toLowerCase()))
+        .filter((x) => !q || `${x.name} ${x.subject ?? ''} ${x.room ?? ''} ${emails[x.id] ?? ''}`.toLowerCase().includes(q.toLowerCase()))
         // SD classes in grade order, teachers by name.
         .sort((a, b) =>
           a.level === b.level
@@ -55,7 +60,7 @@ export function TeachersTab() {
               ? -1
               : 1,
         ),
-    [teachers, q, level],
+    [teachers, q, level, emails],
   );
 
   return (
@@ -101,6 +106,7 @@ export function TeachersTab() {
                   ? `${t('lvl_sd')} · ${classLabel(x.homeroomClass, t)}`
                   : `${x.subject ?? '-'} · ${x.grades.length ? x.grades.join(', ') : '7–12'}`}
               </p>
+              <p className="truncate text-sm text-muted-foreground">{emails[x.id] ?? t('a_t_noEmail')}</p>
               <p className="truncate text-sm text-muted-foreground">
                 <MapPin className="mr-1 inline size-3.5 text-action" aria-hidden />
                 {x.room ?? '-'}
@@ -130,7 +136,7 @@ export function TeachersTab() {
 
       {/* Wide screens: a table with quick day switches. */}
       <div className="hidden lg:block">
-        <TeachersTable list={list} onEdit={setEditing} />
+        <TeachersTable list={list} emails={emails} onEdit={setEditing} />
       </div>
 
       {editing && <TeacherSheet teacher={editing} onClose={() => setEditing(null)} />}

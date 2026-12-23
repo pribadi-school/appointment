@@ -783,6 +783,15 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
     },
 
     /** Deletes the teacher AND their bookings. */
+    /** School emails linked to each teacher. Admins only: the public teacher list never carries them. */
+    async adminTeacherEmails(token: unknown) {
+      await requireSession(token, 'admin');
+      const map: Record<string, string> = {};
+      for (const r of await rows<{ teacher_id: string; email: string }>(pool, 'SELECT teacher_id, email FROM teacher_emails ORDER BY email'))
+        map[r.teacher_id] = map[r.teacher_id] ? `${map[r.teacher_id]}, ${r.email}` : r.email;
+      return map;
+    },
+
     async adminDeleteTeacher(token: unknown, teacherId: unknown) {
       await requireSession(token, 'admin');
       await pool.query('DELETE FROM teachers WHERE id = ?', [str(teacherId)]);

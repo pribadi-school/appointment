@@ -9,7 +9,7 @@ import { fmtDay, levelDays } from '../../lib/time';
 import type { Teacher } from '../../lib/types';
 import { useAdmin } from './AdminPage';
 
-export function TeachersTable({ list, onEdit }: { list: Teacher[]; onEdit: (x: Teacher) => void }) {
+export function TeachersTable({ list, emails, onEdit }: { list: Teacher[]; emails: Record<string, string>; onEdit: (x: Teacher) => void }) {
   const { t, lang } = useI18n();
   const { settings } = useLive();
   const { token, bookings, run } = useAdmin();
@@ -52,6 +52,7 @@ export function TeachersTable({ list, onEdit }: { list: Teacher[]; onEdit: (x: T
                       <Avatar text={avatarText(x)} muted={!x.available} tone={sd ? 'amber' : toneFor(x.name)} />
                       <div className="min-w-0">
                         <p className={cx('max-w-80 truncate font-extrabold', x.available ? 'text-foreground' : 'text-muted-foreground')}>{x.name}</p>
+                        <p className="max-w-80 truncate text-xs text-muted-foreground">{emails[x.id] ?? t('a_t_noEmail')}</p>
                         <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
                           {sd && <span>{t('lvl_sd')}</span>}
                           {!sd && x.homeroomClass && <span>{t('a_t_homeroom')} {x.homeroomClass}</span>}

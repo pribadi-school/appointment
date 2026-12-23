@@ -20795,9 +20795,8 @@ function createBackend(pool, database, clock = Date.now) {
 		*   sign_out_all       ends every session except this one
 		*   clear_bookings     deletes ALL bookings and blocks (teachers and settings kept)
 		*/
-		async adminMaintenance(token, password, action) {
+		async adminMaintenance(token, action) {
 			const s = await requireSession(token, "admin");
-			await recheckAdminPassword(password);
 			if (action === "sign_out_teachers") return exec(pool, `DELETE FROM sessions WHERE role = 'teacher'`);
 			if (action === "sign_out_all") return exec(pool, "DELETE FROM sessions WHERE token <> ?", [s.token]);
 			if (action === "clear_bookings") {
@@ -20851,14 +20850,12 @@ var POSTS = {
 	busySlots: (b, a) => b.busySlots(a.phone, a.childName),
 	parentBookings: (b, a) => b.parentBookings(a.phone, a.childName),
 	parentCancel: (b, a) => b.parentCancel(a.bookingId, a.phone, a.childName),
-	teacherLogin: (b, a) => b.teacherLogin(a.teacherId, a.pin),
 	teacherSchedule: (b, a) => b.teacherSchedule(a.token),
 	teacherSetStatus: (b, a) => b.teacherSetStatus(a.token, a.bookingId, a.status),
 	teacherBook: (b, a) => b.teacherBook(a.token, bookArgs(a)),
 	teacherNotes: (b, a) => b.teacherNotes(a.token),
 	teacherSetNote: (b, a) => b.teacherSetNote(a.token, a.bookingId, a.note),
 	logout: (b, a) => b.logout(a.token),
-	adminLogin: (b, a) => b.adminLogin(a.password),
 	adminBookings: (b, a) => b.adminBookings(a.token),
 	adminNotes: (b, a) => b.adminNotes(a.token),
 	adminTeacherEmails: (b, a) => b.adminTeacherEmails(a.token),
@@ -20871,8 +20868,7 @@ var POSTS = {
 	adminSetRoomForSubject: (b, a) => b.adminSetRoomForSubject(a.token, a.subject, a.room),
 	adminDeleteTeacher: (b, a) => b.adminDeleteTeacher(a.token, a.teacherId),
 	adminSaveLevel: (b, a) => b.adminSaveLevel(a.token, a.level, a.input),
-	adminMaintenance: (b, a) => b.adminMaintenance(a.token, a.password, a.action),
-	adminSetTeacherPin: (b, a) => b.adminSetTeacherPin(a.token, a.password, a.pin)
+	adminMaintenance: (b, a) => b.adminMaintenance(a.token, a.action)
 };
 var MAX_BODY = 65536;
 function send(res, status, body) {

@@ -19689,7 +19689,13 @@ var MIGRATIONS = [
       break_end      TIME        NULL,
       UNIQUE KEY event_days_level_date_key (level, date)
     ) ${TABLE}`, (pool) => fillEventDays(pool).then(() => void 0)],
-	[addColumn("teachers", "off_days", "TEXT NULL")]
+	[addColumn("teachers", "off_days", "TEXT NULL")],
+	[`CREATE TABLE IF NOT EXISTS teacher_emails (
+      email       VARCHAR(190) NOT NULL,
+      teacher_id  CHAR(36)     NOT NULL,
+      PRIMARY KEY (email, teacher_id),
+      CONSTRAINT teacher_emails_fk FOREIGN KEY (teacher_id) REFERENCES teachers (id) ON DELETE CASCADE
+    ) ${TABLE}`]
 ];
 /**
 * Migration 9's copy: today's settings row → event_days, only while the table
@@ -19989,6 +19995,21 @@ var jakartaDate = (ms) => new Intl.DateTimeFormat("en-CA", {
 	month: "2-digit",
 	day: "2-digit"
 }).format(ms);
+//#endregion
+//#region server/names.ts
+/** A staff name without titles, for matching lists typed by different people. */
+function plainName(name) {
+	const words = name.split(/,|\s(?=(?:S\.|M\.|B\.|A\.Md|BEEd|Gr\b|LPT))/)[0].toLowerCase().match(/[a-z]+/g) ?? [];
+	if (words[0] === "dr") words.shift();
+	return words.map((w) => [
+		"m",
+		"muh",
+		"mhd",
+		"moh"
+	].includes(w) ? "muhammad" : w).join(" ");
+}
+/** An SD class row carries two names: "A, S.Pd. & B, S.Pd.". */
+var namesInRow = (name) => name.split("&").map(plainName).filter(Boolean);
 //#endregion
 //#region server/logic.ts
 /**
@@ -20472,6 +20493,32 @@ function createBackend(pool, database, clock = Date.now) {
 		async logout(token) {
 			await pool.query("DELETE FROM sessions WHERE token = ?", [str(token)]);
 		},
+		async teachersByEmail(email) {
+			return rows(pool, "SELECT t.id, t.name FROM teacher_emails e JOIN teachers t ON t.id = e.teacher_id WHERE e.email = ? ORDER BY t.level, t.sort_order", [email]);
+		},
+		async ssoTeacher(email, teacherId) {
+			if (!await one(pool, "SELECT 1 FROM teacher_emails WHERE email = ? AND teacher_id = ?", [email, teacherId])) fail("NOT_FOUND");
+			return newSession("teacher", teacherId, 18);
+		},
+		ssoAdmin: () => newSession("admin", null, 12),
+		/** Link school emails to teacher rows by name (titles ignored). Safe to run again. */
+		async linkTeacherEmails(people) {
+			const byName = new Map(people.filter((p) => p.email).map((p) => [plainName(p.name), p.email.trim().toLowerCase()]));
+			let linked = 0;
+			const unmatched = [];
+			for (const t of await rows(pool, "SELECT id, name FROM teachers")) for (const n of namesInRow(t.name)) {
+				const email = byName.get(n);
+				if (!email) unmatched.push(n);
+				else {
+					await pool.query("INSERT IGNORE INTO teacher_emails (email, teacher_id) VALUES (?, ?)", [email, t.id]);
+					linked++;
+				}
+			}
+			return {
+				linked,
+				unmatched
+			};
+		},
 		async adminLogin(password) {
 			if (await failures("admin", 15) >= 30) fail("LOCKED");
 			const sec = await secret("admin_password") ?? fail("ADMIN_NOT_SET");
@@ -20884,6 +20931,181 @@ function createHandler(backend, log = console.error) {
 	};
 }
 //#endregion
+//#region server/synapse.ts
+/**
+* "Sign in with school account" for staff, through Synapse, the school's sign-in
+* hub (OpenID Connect, authorisation code + PKCE). Synapse only says WHO the
+* person is. Who may see what stays here: a teacher is whoever an email is
+* linked to in `teacher_emails`; an admin is an email in SYNAPSE_ADMIN_EMAILS.
+* The name + PIN and password sign-ins keep working.
+*
+*   GET  /api/auth/synapse[?next=admin]   off to Synapse
+*   GET  /api/auth/synapse/callback       back; leaves a short signed cookie
+*   POST /api/auth/synapse/session        cookie → this app's own session
+*   GET  /api/auth/synapse/status         is the button to be shown?
+*/
+var DOMAIN = "pribadidepok.sch.id";
+function synapseConfigFromEnv(env = process.env) {
+	const { SYNAPSE_ISSUER: issuer, SYNAPSE_CLIENT_ID: clientId, SYNAPSE_CLIENT_SECRET: clientSecret } = env;
+	if (!issuer || !clientId || !clientSecret) return null;
+	return {
+		issuer: issuer.replace(/\/+$/, ""),
+		clientId,
+		clientSecret,
+		appUrl: (env.APP_URL || "https://report.pribadidepok.sch.id").replace(/\/+$/, ""),
+		adminEmails: (env.SYNAPSE_ADMIN_EMAILS || "").toLowerCase().split(/[\s,;]+/).filter(Boolean)
+	};
+}
+var random = () => (0, node_crypto.randomBytes)(32).toString("base64url");
+var FLOW = "ptc_sso_flow";
+var WHO = "ptc_sso_who";
+function createSynapse(cfg, backend, log = console.error) {
+	const sign = (text) => (0, node_crypto.createHmac)("sha256", cfg.clientSecret).update(text).digest("base64url");
+	const seal = (name, value, seconds) => {
+		const body = Buffer.from(JSON.stringify({
+			...value,
+			exp: Date.now() + seconds * 1e3
+		})).toString("base64url");
+		const secure = cfg.appUrl.startsWith("https:") ? "; Secure" : "";
+		return `${name}=${body}.${sign(name + body)}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secure}`;
+	};
+	const clear = (name) => `${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
+	const open = (req, name) => {
+		const [body, mac] = ((req.headers.cookie ?? "").split(/;\s*/).find((c) => c.startsWith(name + "="))?.slice(name.length + 1) ?? "").split(".");
+		if (!body || !mac) return null;
+		const want = Buffer.from(sign(name + body));
+		if (mac.length !== want.length || !(0, node_crypto.timingSafeEqual)(Buffer.from(mac), want)) return null;
+		const v = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+		return v.exp > Date.now() ? v : null;
+	};
+	const redirectUri = () => `${cfg.appUrl}/api/auth/synapse/callback`;
+	async function call(url, options = {}) {
+		const r = await fetch(url, {
+			...options,
+			signal: AbortSignal.timeout(1e4)
+		});
+		if (!r.ok) throw new Error(`Synapse answered ${r.status} for ${new URL(url).pathname}`);
+		return r.json();
+	}
+	/** Trades the one-time code for the signed identity and returns the verified school email. */
+	async function schoolEmail(code, flow) {
+		const { issuer, clientId, clientSecret } = cfg;
+		const tokens = await call(`${issuer}/oauth/token`, {
+			method: "POST",
+			body: new URLSearchParams({
+				grant_type: "authorization_code",
+				code,
+				redirect_uri: redirectUri(),
+				client_id: clientId,
+				client_secret: clientSecret,
+				code_verifier: flow.verifier
+			})
+		});
+		const [head, body, signature] = String(tokens.id_token || "").split(".");
+		const decode = (part) => JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+		const { alg, kid } = decode(head);
+		const jwk = (await call(`${issuer}/oauth/jwks`)).keys.find((k) => k.kid === kid);
+		if (alg !== "RS256" || !jwk || !(0, node_crypto.verify)("RSA-SHA256", Buffer.from(`${head}.${body}`), (0, node_crypto.createPublicKey)({
+			key: jwk,
+			format: "jwk"
+		}), Buffer.from(signature || "", "base64url"))) throw new Error("Bad token signature");
+		const c = decode(body);
+		const email = String(c.email || "").toLowerCase();
+		if (c.iss !== issuer || c.aud !== clientId || !(c.exp > Date.now() / 1e3) || c.nonce !== flow.nonce) throw new Error("Token is not meant for this sign-in");
+		if (c.email_verified !== true || !email.endsWith(`@${DOMAIN}`)) throw new Error("Not a verified school email");
+		return email;
+	}
+	const redirect = (res, to, cookies = []) => {
+		res.writeHead(302, {
+			Location: to,
+			"Cache-Control": "no-store",
+			"Set-Cookie": cookies
+		});
+		res.end();
+	};
+	const json = (res, status, body, cookies = []) => {
+		res.writeHead(status, {
+			"Content-Type": "application/json; charset=utf-8",
+			"Cache-Control": "no-store",
+			"X-Content-Type-Options": "nosniff",
+			"Set-Cookie": cookies
+		});
+		res.end(JSON.stringify(body));
+	};
+	async function session(req, res) {
+		if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) return json(res, 415, { error: "INVALID_INPUT" });
+		let text = "";
+		for await (const chunk of req) {
+			text += chunk;
+			if (text.length > 1e3) return json(res, 400, { error: "INVALID_INPUT" });
+		}
+		const a = JSON.parse(text || "{}");
+		const who = open(req, WHO);
+		if (!who) return json(res, 401, { error: "SESSION_EXPIRED" });
+		if (a.as === "admin") {
+			if (!cfg.adminEmails.includes(who.email)) return json(res, 400, { error: "NOT_FOUND" });
+			return json(res, 200, { data: { session: await backend.ssoAdmin() } }, [clear(WHO)]);
+		}
+		const teachers = await backend.teachersByEmail(who.email);
+		const teacher = teachers.length === 1 ? teachers[0] : teachers.find((t) => t.id === a.teacherId);
+		if (teacher) return json(res, 200, { data: { session: await backend.ssoTeacher(who.email, teacher.id) } }, [clear(WHO)]);
+		if (!teachers.length) return json(res, 400, { error: "NOT_FOUND" });
+		return json(res, 200, { data: { choose: teachers } });
+	}
+	/** Answers the request and returns true if it is one of the sign-in routes. */
+	return async function handle(req, res) {
+		const url = new URL(req.url ?? "/", "http://x");
+		const route = /^(?:\/api)?\/auth\/synapse(\/callback|\/session|\/status)?\/?$/.exec(url.pathname);
+		if (!route) return false;
+		const step = route[1] ?? "";
+		try {
+			if (step === "/status") json(res, 200, { data: { enabled: !!cfg } });
+			else if (!cfg) json(res, 404, { error: "NOT_FOUND" });
+			else if (step === "/session" && req.method === "POST") await session(req, res);
+			else if (step === "" && req.method === "GET") {
+				const flow = {
+					state: random(),
+					nonce: random(),
+					verifier: random(),
+					next: url.searchParams.get("next")
+				};
+				const to = new URL(`${cfg.issuer}/oauth/authorize`);
+				to.search = new URLSearchParams({
+					response_type: "code",
+					client_id: cfg.clientId,
+					redirect_uri: redirectUri(),
+					scope: "openid email profile",
+					state: flow.state,
+					nonce: flow.nonce,
+					code_challenge: (0, node_crypto.createHash)("sha256").update(flow.verifier).digest("base64url"),
+					code_challenge_method: "S256"
+				}).toString();
+				redirect(res, to.href, [seal(FLOW, flow, 600)]);
+			} else if (step === "/callback" && req.method === "GET") {
+				const flow = open(req, FLOW);
+				const page = flow?.next === "admin" ? "admin" : "teacher";
+				const code = url.searchParams.get("code");
+				try {
+					if (!flow || !code || url.searchParams.get("state") !== flow.state) throw new Error("Sign-in was not started here or took too long");
+					const email = await schoolEmail(code, flow);
+					const isAdmin = cfg.adminEmails.includes(email);
+					const isTeacher = (await backend.teachersByEmail(email)).length > 0;
+					const to = flow.next === "admin" || !isTeacher && isAdmin ? "admin" : "teacher";
+					const ok = to === "admin" ? isAdmin : isTeacher;
+					redirect(res, `${cfg.appUrl}/${to}?sso=${ok ? "1" : "unlinked"}`, [clear(FLOW), ...ok ? [seal(WHO, { email }, 300)] : []]);
+				} catch (e) {
+					log("School sign-in failed:", e);
+					redirect(res, `${cfg.appUrl}/${page}?sso=failed`, [clear(FLOW)]);
+				}
+			} else json(res, 405, { error: "INVALID_INPUT" });
+		} catch (e) {
+			if (!(e instanceof ApiError)) log(`${req.method} ${url.pathname} failed:`, e);
+			json(res, 500, { error: "UNKNOWN" });
+		}
+		return true;
+	};
+}
+//#endregion
 //#region server/main.ts
 /**
 * Entry point of the API server. On cPanel this file is built into
@@ -20895,6 +21117,9 @@ function createHandler(backend, log = console.error) {
 *                                    PIN (TEACHER_PIN, only if none is set yet)
 *   node app.cjs admin-password      only (re)set the admin password
 *   node app.cjs teacher-pin         only (re)set the teacher PIN; signs teachers out
+*   node app.cjs teacher-emails <file.json>
+*                                    link school emails to teachers, for
+*                                    signing in with a school account
 *   node app.cjs import <file.json> [--replace]
 *                                    load data exported from Supabase
 *                                    (npm run db:export-supabase)
@@ -20918,8 +21143,12 @@ var log = (msg, e) => console.error(`[${(/* @__PURE__ */ new Date()).toISOString
 async function serve(pool, database) {
 	const applied = await applySchema(pool);
 	if (applied) console.log(`Database: applied ${applied} migration(s).`);
-	const handler = createHandler(createBackend(pool, database), log);
-	const server = (0, node_http.createServer)((req, res) => void handler(req, res));
+	const backend = createBackend(pool, database);
+	const handler = createHandler(backend, log);
+	const synapse = createSynapse(synapseConfigFromEnv(), backend, log);
+	const server = (0, node_http.createServer)((req, res) => void synapse(req, res).then(async (done) => {
+		if (!done) await handler(req, res);
+	}));
 	const port = Number(process.env.PORT || 3001);
 	server.listen(port, () => console.log(`API listening on ${port}`));
 	const stop = () => server.close(() => pool.end().finally(() => process.exit(0)));
@@ -20966,7 +21195,13 @@ async function main() {
 			if (!file) throw new Error("Usage: import <file.json> [--replace]");
 			const r = await importData(pool, JSON.parse((0, node_fs.readFileSync)((0, node_path.resolve)(file), "utf8")), rest.includes("--replace"));
 			console.log(`Imported settings, ${r.teachers} teachers, ${r.bookings} bookings, ${r.notes} notes and ${r.secrets} secrets.`);
-		} else throw new Error(`Unknown command "${cmd}". Use: serve, setup, admin-password, teacher-pin, import.`);
+		} else if (cmd === "teacher-emails") {
+			const file = rest[0];
+			if (!file) throw new Error("Usage: teacher-emails <file.json>  ([{\"name\": \"…\", \"email\": \"…\"}])");
+			await applySchema(pool);
+			const r = await createBackend(pool, cfg.database).linkTeacherEmails(JSON.parse((0, node_fs.readFileSync)((0, node_path.resolve)(file), "utf8")));
+			console.log(`Linked ${r.linked} names. No email found for: ${r.unmatched.join(", ") || "nobody"}.`);
+		} else throw new Error(`Unknown command "${cmd}". Use: serve, setup, admin-password, teacher-pin, teacher-emails, import.`);
 		console.log("Done ✔");
 	} catch (e) {
 		console.error("Failed:", e.message);

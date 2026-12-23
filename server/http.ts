@@ -48,6 +48,9 @@ const POSTS: Record<string, Handler> = {
 
   adminBookings: (b, a) => b.adminBookings(a.token),
   adminNotes: (b, a) => b.adminNotes(a.token),
+  adminAccounts: (b, a) => b.adminAccounts(a.token),
+  adminAddAccount: (b, a) => b.adminAddAccount(a.token, a.email),
+  adminRemoveAccount: (b, a) => b.adminRemoveAccount(a.token, a.email),
   adminTeacherEmails: (b, a) => b.adminTeacherEmails(a.token),
   adminBook: (b, a) => b.adminBook(a.token, bookArgs(a)),
   adminMove: (b, a) => b.adminMove(a.token, a.bookingId, a.teacherId, a.slotStart),

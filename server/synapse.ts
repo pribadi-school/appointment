@@ -108,7 +108,7 @@ export function createSynapse(cfg: SynapseConfig | null, backend: Backend, log: 
     const who = open<{ email: string }>(req, WHO);
     if (!who) return json(res, 401, { error: 'SESSION_EXPIRED' });
     if (a.as === 'admin') {
-      if (!cfg!.adminEmails.includes(who.email)) return json(res, 400, { error: 'NOT_FOUND' });
+      if (!(await backend.isAdminEmail(who.email)) && !cfg!.adminEmails.includes(who.email)) return json(res, 400, { error: 'NOT_FOUND' });
       return json(res, 200, { data: { session: await backend.ssoAdmin() } }, [clear(WHO)]);
     }
     const teachers = await backend.teachersByEmail(who.email);
@@ -144,7 +144,7 @@ export function createSynapse(cfg: SynapseConfig | null, backend: Backend, log: 
         try {
           if (!flow || !code || url.searchParams.get('state') !== flow.state) throw new Error('Sign-in was not started here or took too long');
           const email = await schoolEmail(code, flow);
-          const isAdmin = cfg.adminEmails.includes(email);
+          const isAdmin = cfg.adminEmails.includes(email) || (await backend.isAdminEmail(email));
           const isTeacher = (await backend.teachersByEmail(email)).length > 0;
           // Someone who runs the event but doesn't teach belongs on the admin page.
           const to = flow.next === 'admin' || (!isTeacher && isAdmin) ? 'admin' : 'teacher';

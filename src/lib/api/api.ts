@@ -58,6 +58,10 @@ export interface Api {
   adminBookings(token: string): Promise<Booking[]>;
   /** Every teacher's notes: { bookingId: note }. */
   adminNotes(token: string): Promise<Record<string, string>>;
+  /** School emails that may open the admin page. `fixed` ones are set on the server. */
+  adminAccounts(token: string): Promise<{ email: string; fixed: boolean }[]>;
+  adminAddAccount(token: string, email: string): Promise<void>;
+  adminRemoveAccount(token: string, email: string): Promise<void>;
   /** School email of each teacher who has one: { teacherId: email }. */
   adminTeacherEmails(token: string): Promise<Record<string, string>>;
   adminBook(token: string, input: BookInput): Promise<{ id: string; code: string }>;

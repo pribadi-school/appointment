@@ -46,7 +46,7 @@ const log = (msg: string, e?: unknown) => console.error(`[${new Date().toISOStri
 async function serve(pool: Pool, database: string) {
   const applied = await applySchema(pool);
   if (applied) console.log(`Database: applied ${applied} migration(s).`);
-  const backend = createBackend(pool, database);
+  const backend = createBackend(pool, database, Date.now, synapseConfigFromEnv()?.adminEmails);
   const handler = createHandler(backend, log);
   const synapse = createSynapse(synapseConfigFromEnv(), backend, log);
   const server = createServer((req, res) => void synapse(req, res).then(async (done) => { if (!done) await handler(req, res); }));

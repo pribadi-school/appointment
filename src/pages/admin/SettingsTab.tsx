@@ -49,6 +49,7 @@ export function SettingsTab() {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start">
           {DEMO && <TeacherPinCard />}
           <div className="space-y-5">
+            {!DEMO && <AdminsCard />}
             <MaintenanceCard />
             {api.mode === 'demo' && (
               <Button variant="ghost" icon={<RotateCcw className="size-4" aria-hidden />} onClick={resetDemo}>
@@ -182,6 +183,58 @@ function TeacherPinCard() {
         {error && <Notice tone="error">{errorText(error)}</Notice>}
         <Button type="submit" block loading={busy} disabled={pin.length < 4 || !password} icon={<KeyRound className="size-4" aria-hidden />}>
           {t('a_pin_save')}
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+/** Who may open the admin page. */
+function AdminsCard() {
+  const { t } = useI18n();
+  const { token, run } = useAdmin();
+  const [list, setList] = useState<{ email: string; fixed: boolean }[]>([]);
+  const [email, setEmail] = useState('');
+  const load = () => api.adminAccounts(token).then(setList, () => {});
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+  const valid = /^[^@\s,]+@pribadidepok\.sch\.id$/i.test(email.trim());
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    if (await run(() => api.adminAddAccount(token, email.trim()), t('saved'))) setEmail('');
+    await load();
+  };
+  const remove = async (who: string) => {
+    if (!window.confirm(t('a_ad_confirm', { email: who }))) return;
+    await run(() => api.adminRemoveAccount(token, who), t('saved'));
+    await load();
+  };
+
+  return (
+    <Card className="p-5 shadow-card">
+      <h2 className="text-lg font-extrabold text-foreground">{t('a_ad_title')}</h2>
+      <p className="mt-0.5 mb-4 text-sm text-muted-foreground">{t('a_ad_intro')}</p>
+      <ul className="mb-4 space-y-2">
+        {list.map((a) => (
+          <li key={a.email} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-page px-4 py-2.5">
+            <span className="min-w-0 truncate text-sm font-semibold text-foreground">{a.email}</span>
+            {a.fixed ? (
+              <span className="text-xs text-muted-foreground">{t('a_ad_fixed')}</span>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => void remove(a.email)}>
+                {t('a_ad_remove')}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={add} className="space-y-3">
+        <Field label={t('a_t_email')} type="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Button type="submit" block disabled={!valid}>
+          {t('a_ad_add')}
         </Button>
       </form>
     </Card>

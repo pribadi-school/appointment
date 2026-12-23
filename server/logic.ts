@@ -231,7 +231,8 @@ export type BookArgs = {
   childClass: string; phone: string; lang?: string;
 };
 
-export function createBackend(pool: Pool, database: string, clock: () => number = Date.now) {
+/** `fixedAdmins` come from the server settings (SYNAPSE_ADMIN_EMAILS); they cannot be removed on the page. */
+export function createBackend(pool: Pool, database: string, clock: () => number = Date.now, fixedAdmins: string[] = []) {
   /** Settings with every level's days. `lock` on the settings row: it guards the days too (every writer locks it first). */
   const loadSettings = async (c: Pool | Conn, lock = '') => {
     const r = (await one<SettingsRow>(c, `SELECT * FROM settings WHERE id = 1 ${lock}`))!;
@@ -801,6 +802,33 @@ export function createBackend(pool: Pool, database: string, clock: () => number 
       for (const r of await rows<{ teacher_id: string; email: string }>(pool, 'SELECT teacher_id, email FROM teacher_emails ORDER BY email'))
         map[r.teacher_id] = map[r.teacher_id] ? `${map[r.teacher_id]}, ${r.email}` : r.email;
       return map;
+    },
+
+    async isAdminEmail(email: string) {
+      return fixedAdmins.includes(email) || Boolean(await one(pool, 'SELECT 1 AS x FROM admin_emails WHERE email = ?', [email]));
+    },
+
+    async adminAccounts(token: unknown) {
+      await requireSession(token, 'admin');
+      const added = await rows<{ email: string }>(pool, 'SELECT email FROM admin_emails ORDER BY email');
+      return [
+        ...fixedAdmins.map((email) => ({ email, fixed: true })),
+        ...added.filter((r) => !fixedAdmins.includes(r.email)).map((r) => ({ email: r.email, fixed: false })),
+      ];
+    },
+
+    async adminAddAccount(token: unknown, email: unknown) {
+      await requireSession(token, 'admin');
+      const e = str(email).trim().toLowerCase();
+      if (e.length > 190 || !/^[^@\s,]+@pribadidepok\.sch\.id$/.test(e)) fail('INVALID_INPUT');
+      await pool.query('INSERT IGNORE INTO admin_emails (email) VALUES (?)', [e]);
+    },
+
+    /** Removing an admin also signs out every other admin device, so the removed one cannot carry on. */
+    async adminRemoveAccount(token: unknown, email: unknown) {
+      const s = await requireSession(token, 'admin');
+      if (await exec(pool, 'DELETE FROM admin_emails WHERE email = ?', [str(email).toLowerCase()]))
+        await exec(pool, "DELETE FROM sessions WHERE role = 'admin' AND token <> ?", [s.token]);
     },
 
     async adminDeleteTeacher(token: unknown, teacherId: unknown) {

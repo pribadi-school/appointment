@@ -364,6 +364,16 @@ export function createDemoApi(): Api {
       session(read(), token, 'admin');
       return {};
     },
+    async adminAccounts(token) {
+      session(read(), token, 'admin');
+      return [];
+    },
+    async adminAddAccount(token) {
+      session(read(), token, 'admin');
+    },
+    async adminRemoveAccount(token) {
+      session(read(), token, 'admin');
+    },
     async adminNotes(token) {
       await wait(120);
       const db = read();

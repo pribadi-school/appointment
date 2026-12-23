@@ -205,6 +205,9 @@ export const MIGRATIONS: Step[][] = [
       CONSTRAINT teacher_emails_fk FOREIGN KEY (teacher_id) REFERENCES teachers (id) ON DELETE CASCADE
     ) ${TABLE}`,
   ],
+
+  // 12 — admins added on the Admin page (on top of the ones in SYNAPSE_ADMIN_EMAILS)
+  [`CREATE TABLE IF NOT EXISTS admin_emails (email VARCHAR(190) NOT NULL PRIMARY KEY) ${TABLE}`],
 ];
 
 type OldSettings = {

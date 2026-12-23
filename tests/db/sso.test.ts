@@ -87,6 +87,14 @@ describe('school sign-in', () => {
     const emails = await db.api.adminTeacherEmails(data.session.token);
     expect(Object.values(emails).join(' ')).toContain('dua@pribadidepok.sch.id');
     await expect(db.api.adminTeacherEmails('not-a-session')).rejects.toThrow();
+    await db.api.adminAddAccount(data.session.token, 'Kedua@pribadidepok.sch.id');
+    expect(await db.backend.isAdminEmail('kedua@pribadidepok.sch.id')).toBe(true);
+    expect(await db.api.adminAccounts(data.session.token)).toContainEqual({ email: 'kedua@pribadidepok.sch.id', fixed: false });
+    expect((await signIn('kedua@pribadidepok.sch.id', '?next=admin')).to).toBe('/admin?sso=1');
+    await expect(db.api.adminAddAccount(data.session.token, 'x@gmail.com')).rejects.toThrow();
+    await expect(db.api.adminAddAccount('not-a-session', 'a@pribadidepok.sch.id')).rejects.toThrow();
+    await db.api.adminRemoveAccount(data.session.token, 'kedua@pribadidepok.sch.id');
+    expect(await db.backend.isAdminEmail('kedua@pribadidepok.sch.id')).toBe(false);
     const tk = data.session.token;
     const mine = { id: await db.api.adminSaveTeacher(tk, { name: 'Guru Baru', level: 'smp_sma', grades: [], offDays: [], email: 'Baru@pribadidepok.sch.id' }) };
     expect((await db.api.adminTeacherEmails(tk))[mine.id]).toBe('baru@pribadidepok.sch.id');

@@ -20642,6 +20642,14 @@ function createBackend(pool, database, clock = Date.now) {
 				slot_minutes: slotMinutes,
 				...offDays === null ? {} : { off_days: offDays.join(",") || null }
 			};
+			const typed = t.email;
+			const emails = typed === void 0 ? null : [...new Set(str(typed).toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+			if (emails && (emails.length > 5 || emails.some((e) => e.length > 190 || !/^[^@]+@pribadidepok\.sch\.id$/.test(e)))) fail("INVALID_INPUT");
+			const linkEmails = async (c, teacherId) => {
+				if (!emails) return;
+				await c.query("DELETE FROM teacher_emails WHERE teacher_id = ?", [teacherId]);
+				for (const e of emails) await c.query("INSERT INTO teacher_emails (email, teacher_id) VALUES (?, ?)", [e, teacherId]);
+			};
 			const id = str(t.id) || null;
 			const out = await tx(pool, async (c) => {
 				if (!id) {
@@ -20653,6 +20661,7 @@ function createBackend(pool, database, clock = Date.now) {
 						sort_order: order,
 						created_at: sqlTime(clock())
 					}]);
+					await linkEmails(c, newId);
 					return newId;
 				}
 				const s = await loadSettings(c, "LOCK IN SHARE MODE");
@@ -20671,6 +20680,7 @@ function createBackend(pool, database, clock = Date.now) {
 					off_days: offDays === null ? found.off_days : offDays.join(",") || null
 				};
 				if ((await rows(c, "SELECT slot_start, kind, child_class FROM bookings WHERE teacher_id = ?", [id])).some((b) => !teacherSlotOk(s, grid, fromSqlTime(b.slot_start)) || b.kind === "booking" && !classFitsLevel(b.child_class, level))) fail("SCHEDULE_CONFLICT");
+				await linkEmails(c, id);
 				return id;
 			});
 			await bump(pool, "teachers");

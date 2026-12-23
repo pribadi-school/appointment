@@ -19695,7 +19695,8 @@ var MIGRATIONS = [
       teacher_id  CHAR(36)     NOT NULL,
       PRIMARY KEY (email, teacher_id),
       CONSTRAINT teacher_emails_fk FOREIGN KEY (teacher_id) REFERENCES teachers (id) ON DELETE CASCADE
-    ) ${TABLE}`]
+    ) ${TABLE}`],
+	[`CREATE TABLE IF NOT EXISTS admin_emails (email VARCHAR(190) NOT NULL PRIMARY KEY) ${TABLE}`]
 ];
 /**
 * Migration 9's copy: today's settings row → event_days, only while the table
@@ -20179,7 +20180,8 @@ var classFitsLevel = (cls, level) => level === "sd" ? /^[1-6]$/.test(cls ?? "") 
 async function bump(pool, ...topics) {
 	await pool.query("UPDATE live_versions SET version = version + 1 WHERE topic IN (?)", [topics]);
 }
-function createBackend(pool, database, clock = Date.now) {
+/** `fixedAdmins` come from the server settings (SYNAPSE_ADMIN_EMAILS); they cannot be removed on the page. */
+function createBackend(pool, database, clock = Date.now, fixedAdmins = []) {
 	/** Settings with every level's days. `lock` on the settings row: it guards the days too (every writer locks it first). */
 	const loadSettings = async (c, lock = "") => {
 		return toSettings(await one(c, `SELECT * FROM settings WHERE id = 1 ${lock}`), await rows(c, "SELECT * FROM event_days"));
@@ -20703,6 +20705,31 @@ function createBackend(pool, database, clock = Date.now) {
 			for (const r of await rows(pool, "SELECT teacher_id, email FROM teacher_emails ORDER BY email")) map[r.teacher_id] = map[r.teacher_id] ? `${map[r.teacher_id]}, ${r.email}` : r.email;
 			return map;
 		},
+		async isAdminEmail(email) {
+			return fixedAdmins.includes(email) || Boolean(await one(pool, "SELECT 1 AS x FROM admin_emails WHERE email = ?", [email]));
+		},
+		async adminAccounts(token) {
+			await requireSession(token, "admin");
+			const added = await rows(pool, "SELECT email FROM admin_emails ORDER BY email");
+			return [...fixedAdmins.map((email) => ({
+				email,
+				fixed: true
+			})), ...added.filter((r) => !fixedAdmins.includes(r.email)).map((r) => ({
+				email: r.email,
+				fixed: false
+			}))];
+		},
+		async adminAddAccount(token, email) {
+			await requireSession(token, "admin");
+			const e = str(email).trim().toLowerCase();
+			if (e.length > 190 || !/^[^@\s,]+@pribadidepok\.sch\.id$/.test(e)) fail("INVALID_INPUT");
+			await pool.query("INSERT IGNORE INTO admin_emails (email) VALUES (?)", [e]);
+		},
+		/** Removing an admin also signs out every other admin device, so the removed one cannot carry on. */
+		async adminRemoveAccount(token, email) {
+			const s = await requireSession(token, "admin");
+			if (await exec(pool, "DELETE FROM admin_emails WHERE email = ?", [str(email).toLowerCase()])) await exec(pool, "DELETE FROM sessions WHERE role = 'admin' AND token <> ?", [s.token]);
+		},
 		async adminDeleteTeacher(token, teacherId) {
 			await requireSession(token, "admin");
 			await pool.query("DELETE FROM teachers WHERE id = ?", [str(teacherId)]);
@@ -20858,6 +20885,9 @@ var POSTS = {
 	logout: (b, a) => b.logout(a.token),
 	adminBookings: (b, a) => b.adminBookings(a.token),
 	adminNotes: (b, a) => b.adminNotes(a.token),
+	adminAccounts: (b, a) => b.adminAccounts(a.token),
+	adminAddAccount: (b, a) => b.adminAddAccount(a.token, a.email),
+	adminRemoveAccount: (b, a) => b.adminRemoveAccount(a.token, a.email),
 	adminTeacherEmails: (b, a) => b.adminTeacherEmails(a.token),
 	adminBook: (b, a) => b.adminBook(a.token, bookArgs(a)),
 	adminMove: (b, a) => b.adminMove(a.token, a.bookingId, a.teacherId, a.slotStart),
@@ -21057,7 +21087,7 @@ function createSynapse(cfg, backend, log = console.error) {
 		const who = open(req, WHO);
 		if (!who) return json(res, 401, { error: "SESSION_EXPIRED" });
 		if (a.as === "admin") {
-			if (!cfg.adminEmails.includes(who.email)) return json(res, 400, { error: "NOT_FOUND" });
+			if (!await backend.isAdminEmail(who.email) && !cfg.adminEmails.includes(who.email)) return json(res, 400, { error: "NOT_FOUND" });
 			return json(res, 200, { data: { session: await backend.ssoAdmin() } }, [clear(WHO)]);
 		}
 		const teachers = await backend.teachersByEmail(who.email);
@@ -21102,7 +21132,7 @@ function createSynapse(cfg, backend, log = console.error) {
 				try {
 					if (!flow || !code || url.searchParams.get("state") !== flow.state) throw new Error("Sign-in was not started here or took too long");
 					const email = await schoolEmail(code, flow);
-					const isAdmin = cfg.adminEmails.includes(email);
+					const isAdmin = cfg.adminEmails.includes(email) || await backend.isAdminEmail(email);
 					const isTeacher = (await backend.teachersByEmail(email)).length > 0;
 					const to = flow.next === "admin" || !isTeacher && isAdmin ? "admin" : "teacher";
 					const ok = to === "admin" ? isAdmin : isTeacher;
@@ -21157,7 +21187,7 @@ var log = (msg, e) => console.error(`[${(/* @__PURE__ */ new Date()).toISOString
 async function serve(pool, database) {
 	const applied = await applySchema(pool);
 	if (applied) console.log(`Database: applied ${applied} migration(s).`);
-	const backend = createBackend(pool, database);
+	const backend = createBackend(pool, database, Date.now, synapseConfigFromEnv()?.adminEmails);
 	const handler = createHandler(backend, log);
 	const synapse = createSynapse(synapseConfigFromEnv(), backend, log);
 	const server = (0, node_http.createServer)((req, res) => void synapse(req, res).then(async (done) => {
